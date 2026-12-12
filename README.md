@@ -57,8 +57,13 @@ node dist/cli.js deny <id>
 ```
 
 Everything cordon writes goes to `~/.cordon/sessions/`. Each session folder
-holds the policy that was in force, the requests made, and `block-log.jsonl`,
-one line per refused action.
+holds the policy that was in force, the requests made, `block-log.jsonl`, one
+line per refused action, and the exit record.
+
+```bash
+node dist/cli.js sessions      # recent sessions, one line each
+node dist/cli.js show          # the latest exit record: commits, messages, refused actions
+```
 
 ### What works today
 
@@ -89,6 +94,8 @@ one line per refused action.
   record lists commits but no messages.
 - Add-ons and hooks that are already installed run outside the boundary. New
   ones cannot be installed from inside it, but existing ones are not covered.
+- On macOS, refused file reads and writes are refused but do not always appear
+  in the block log. Refused network connections do appear.
 - Secrets kept in the agent's own configuration files can be read by the agent,
   because the agent needs those files to run. Give agents secrets through the
   policy instead, so they stay on the host.
