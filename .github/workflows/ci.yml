@@ -37,7 +37,7 @@ jobs:
     steps:
       - name: Install the Linux sandbox tool
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y bubblewrap
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap socat
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
