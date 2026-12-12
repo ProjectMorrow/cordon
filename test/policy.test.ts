@@ -44,6 +44,10 @@ describe('cordon policy', () => {
     expect(agentStateDirs(['sh', '-c'])).toEqual([]);
     const engine = compilePolicy(parsePolicy({}), { cwd, command: ['claude'] });
     expect(engine.filesystem.allowWrite).toContain(resolve(homedir(), '.claude'));
+    // Settings, hooks and add-ons decide what runs outside the boundary.
+    expect(engine.filesystem.denyWrite).toContain(resolve(homedir(), '.claude/settings*.json'));
+    expect(engine.filesystem.denyWrite).toContain(resolve(cwd, '.claude/settings*.json'));
+    expect(compilePolicy(parsePolicy({}), { cwd }).filesystem.denyWrite).toEqual([]);
   });
 
   it('describes the boundary to the agent', () => {

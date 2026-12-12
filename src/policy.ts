@@ -79,6 +79,21 @@ const AGENT_HOSTS: Record<string, string[]> = {
 };
 
 /**
+ * Files inside an agent's own folder that decide what runs outside the
+ * boundary: settings, hooks and add-ons. The agent may not change these,
+ * because a changed setting could start a program the boundary never sees.
+ */
+export const AGENT_PROTECTED_SETTINGS: Record<string, string[]> = {
+  claude: [
+    '~/.claude/settings*.json',
+    '~/.claude/hooks/**',
+    '~/.claude/plugins/**',
+    '.claude/settings*.json',
+    '.claude/hooks/**',
+  ],
+};
+
+/**
  * Where known agents keep their own settings and session notes. An agent
  * cannot run without writing here. The rest of the home folder stays closed.
  */
@@ -148,7 +163,7 @@ export function compilePolicy(
         expandPath(path, cwd)
       ),
       allowWrite: writeRoots.map(path => expandPath(path, cwd)),
-      denyWrite: [],
+      denyWrite: agent ? (AGENT_PROTECTED_SETTINGS[agent] ?? []).map(path => expandPath(path, cwd)) : [],
     },
     network: {
       allowedDomains: [...ALWAYS_ALLOWED_HOSTS, ...agentHosts, ...policy.network.allow],
