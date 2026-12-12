@@ -75,6 +75,9 @@ one line per refused action.
 - Secrets stay on the host. The agent sees a placeholder, and the real value is
   added only to requests sent to the hosts named in the policy.
 - The limits apply to the agent and to everything it starts.
+- The agent cannot change its own settings, hooks or add-ons, in its folder or
+  in the project. A changed setting could start a program the boundary never
+  sees.
 
 ### What does not work yet
 
@@ -84,9 +87,8 @@ one line per refused action.
   tried with a real push.
 - Agents other than Claude Code: their session files are not read, so the
   record lists commits but no messages.
-- An agent can change its own settings folder, because it must write there to
-  run. Extensions and hooks that the agent runs outside the sandbox are not
-  covered.
+- Add-ons and hooks that are already installed run outside the boundary. New
+  ones cannot be installed from inside it, but existing ones are not covered.
 - Windows support has not been tested.
 - Some sites fail certificate checks inside the boundary, even when allowed.
 ## Why
