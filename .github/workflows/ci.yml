@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, ubuntu-22.04, windows-2022]
+        os: [macos-latest, ubuntu-22.04, windows-2022]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,8 +33,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, ubuntu-22.04]
+        os: [macos-latest, ubuntu-22.04]
     steps:
+      - name: Install the Linux sandbox tool
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -43,3 +46,4 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node dist/cli.js check cordon.example.json
+      - run: npm run test:live
