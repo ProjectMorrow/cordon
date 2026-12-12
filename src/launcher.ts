@@ -63,6 +63,14 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
   // Hosts a person has approved during this run.
   const approved = new Set<string>();
 
+  const dependencies = SandboxManager.checkDependencies();
+  if (dependencies.errors.length > 0) {
+    throw new Error(
+      `The sandbox engine cannot run here: ${dependencies.errors.join('; ')}. ` +
+        'On Linux install bubblewrap, socat and ripgrep.'
+    );
+  }
+
   await SandboxManager.initialize(engineConfig, async params => {
     const key = `${params.host}:${params.port ?? '*'}`;
     if (approved.has(key)) return true;
