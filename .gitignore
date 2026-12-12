@@ -17,3 +17,9 @@ cordon.local.json
 .idea/
 .vscode/
 *.log
+
+# Build output
+node_modules/
+dist/
+coverage/
+.cordon/

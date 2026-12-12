@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "files": {
+    "write": ["./src", "./test"],
+    "denyRead": ["~/.config/gh"]
+  },
+  "network": {
+    "allow": ["api.github.com", "github.com", "registry.npmjs.org"],
+    "deny": [],
+    "unlisted": "ask"
+  },
+  "secrets": {
+    "GITHUB_TOKEN": {
+      "env": "GITHUB_TOKEN",
+      "injectTo": ["api.github.com"]
+    }
+  },
+  "approvals": {
+    "timeoutSeconds": 300
+  }
+}
