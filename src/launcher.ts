@@ -7,8 +7,11 @@ import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
 import { BlockLog } from './block-log.js';
 import { compilePolicy, describePolicy, parsePolicy } from './policy.js';
 import { RequestStore } from './requests.js';
+import { buildExitRecord, isGitRepo, writeRecordNote } from './exit-record.js';
 
 export interface RunOptions {
+  /** Only tests set this. It stands in for the user's home folder. */
+  home?: string;
   /** The project folder. The policy file is read from here by default. */
   cwd: string;
   /** Path to the policy file. */
@@ -29,9 +32,9 @@ export interface Session {
   dir: string;
 }
 
-export function newSessionDir(): string {
+export function newSessionDir(home = homedir()): string {
   const id = `${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`;
-  const dir = join(homedir(), '.cordon', 'sessions', id);
+  const dir = join(home, '.cordon', 'sessions', id);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }
@@ -45,9 +48,10 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
   const policyText = await import('node:fs/promises')
     .then(fs => fs.readFile(options.policyFile, 'utf8'));
   const policy = parsePolicy(JSON.parse(policyText));
-  const engineConfig = compilePolicy(policy, { cwd: options.cwd });
+  const engineConfig = compilePolicy(policy, { cwd: options.cwd, command: options.command });
 
-  const sessionDir = newSessionDir();
+  const startedAt = Date.now();
+  const sessionDir = newSessionDir(options.home);
   const session: Session = { dir: sessionDir };
   const requests = new RequestStore(join(sessionDir, 'requests'));
   const blockLog = new BlockLog(join(sessionDir, 'block-log.jsonl'));
@@ -138,6 +142,27 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
     `\n[cordon] The command exited with code ${exitCode}.\n` +
       `[cordon] ${blocked} blocked action(s) were logged. Open requests refused: ${open.length}.\n`
   );
+  // Build the exit record from what cordon saw itself. The agent is never
+  // asked to explain what it did.
+  const record = buildExitRecord({
+    session: sessionDir,
+    project: options.cwd,
+    agentCommand: options.command.join(' '),
+    startedAt,
+    blockedActions: SandboxManager.getSandboxViolationStore().getCount(),
+    id: randomUUID(),
+  }, options.home);
+  writeFileSync(join(sessionDir, 'exit-record.json'), JSON.stringify(record, null, 2), {
+    mode: 0o600,
+  });
+  if (isGitRepo(options.cwd) && record.commits.length > 0) {
+    writeRecordNote(options.cwd, record);
+    process.stderr.write(
+      `[cordon] Exit record ${record.id} covers ${record.commits.length} commit(s). ` +
+        `It is in the session folder and noted on each commit.\n`
+    );
+  }
+
   void SandboxManager.reset();
   return { exitCode, session };
 }

@@ -62,6 +62,12 @@ one line per refused action.
 
 ### What works today
 
+- **Exit records.** When the session ends, cordon writes a record of the
+  commits made, the person's own messages (read from Claude Code's session
+  file), and the number of blocked actions. The agent is not asked to explain
+  itself. The record is kept in the session folder and a short note is added to
+  each commit, without changing the commit.
+
 - A policy file controls which folders the agent may write to and which it may
   never read.
 - Only listed hosts can be reached. Any other host waits for a person, or is
@@ -72,7 +78,13 @@ one line per refused action.
 
 ### What does not work yet
 
-- Exit records: they are designed but not built.
+- Nothing is pushed on the person's behalf yet, and a push is not stopped when
+  a record is missing.
+- Agents other than Claude Code: their session files are not read, so the
+  record lists commits but no messages.
+- An agent can change its own settings folder, because it must write there to
+  run. Extensions and hooks that the agent runs outside the sandbox are not
+  covered.
 - Windows support has not been tested.
 - Some sites fail certificate checks inside the boundary, even when allowed.
 ## Why
