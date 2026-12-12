@@ -1,0 +1,19 @@
+# Dependencies and build output
+node_modules/
+dist/
+build/
+target/
+*.node
+
+# Local secrets and policies that must never be committed
+.env
+.env.*
+*.pem
+*.key
+cordon.local.json
+
+# Editor and system files
+.DS_Store
+.idea/
+.vscode/
+*.log
