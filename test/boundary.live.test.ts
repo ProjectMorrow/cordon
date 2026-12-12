@@ -37,9 +37,12 @@ function runIn(dir: string, script: string) {
   const result = spawnSync(
     process.execPath,
     [cli, 'run', '--policy', join(dir, 'cordon.json'), '--', '/bin/sh', '-c', script],
-    { cwd: dir, encoding: 'utf8', env: { ...process.env, HOME: homedir() } }
+    { cwd: dir, encoding: 'utf8', env: { ...process.env, HOME: homedir() }, timeout: 60000 }
   );
-  return { status: result.status, output: result.stdout + result.stderr };
+  return {
+    status: result.status,
+    output: `${result.stdout ?? ''}${result.stderr ?? ''}${result.error ? String(result.error) : ''}`,
+  };
 }
 
 describe.skipIf(!live)('a command inside the boundary', () => {
