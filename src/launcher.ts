@@ -8,6 +8,7 @@ import { BlockLog } from './block-log.js';
 import { compilePolicy, describePolicy, parsePolicy } from './policy.js';
 import { RequestStore } from './requests.js';
 import { buildExitRecord, isGitRepo, writeRecordNote } from './exit-record.js';
+import { ExitLog, makeExitGuard, recordIdFor } from './exit-guard.js';
 
 export interface RunOptions {
   /** Only tests set this. It stands in for the user's home folder. */
@@ -67,6 +68,38 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
   // Hosts a person has approved during this run.
   const approved = new Set<string>();
 
+  const exitLog = new ExitLog(join(sessionDir, 'exit-log.jsonl'));
+  const writeRecord = async (onlyCommits?: string[]) => {
+    const record = buildExitRecord(
+      {
+        session: sessionDir,
+        project: options.cwd,
+        agentCommand: options.command.join(' '),
+        startedAt,
+        blockedActions: SandboxManager.getSandboxViolationStore().getCount(),
+        id: recordIdFor(sessionDir, onlyCommits ?? []),
+      },
+      options.home
+    );
+    if (onlyCommits && onlyCommits.length > 0) {
+      record.commits = record.commits.filter(commit => onlyCommits.includes(commit.sha));
+    }
+    const folder = join(sessionDir, 'exit-records');
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    writeFileSync(join(folder, `${record.id}.json`), JSON.stringify(record, null, 2), {
+      mode: 0o600,
+    });
+    writeRecordNote(options.cwd, record);
+    return record;
+  };
+  if (policy.exits.recordPushesTo.length > 0) {
+    engineConfig.network.filterRequest = makeExitGuard({
+      hosts: policy.exits.recordPushesTo,
+      record: writeRecord,
+      log: exit => exitLog.add(exit),
+    });
+  }
+
   const dependencies = SandboxManager.checkDependencies();
   if (dependencies.errors.length > 0) {
     throw new Error(
@@ -92,7 +125,8 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
     process.stderr.write(
       `\n[cordon] The agent asked to reach ${params.host}.\n` +
         `          Approve it: cordon approve ${request.id}\n` +
-        `          Refuse it: cordon deny ${request.id}\n\n`
+        `          Refuse it: cordon deny ${request.id}\n` +
+        `          Decide all pending: cordon approve --all\n\n`
     );
     const decision = await requests.waitFor(request.id, policy.approvals.timeoutSeconds);
     if (decision.allowed) {

@@ -33,6 +33,8 @@ Usage:
       List requests for extra access. Defaults to the latest session.
   cordon approve <id> | cordon deny <id>
       Decide a request from another terminal.
+  cordon approve --all | cordon deny --all
+      Decide every pending request of the latest session.
 
 Everything cordon writes goes to ~/.cordon/sessions/.
 `;
@@ -95,6 +97,21 @@ async function main(): Promise<number> {
         `${request.id}  ${request.status.padEnd(8)}  ${request.kind}  ${request.target}\n`
       );
     }
+    return 0;
+  }
+
+  if ((command === 'approve' || command === 'deny') && argv[1] === '--all') {
+    const dir = argv[2] ? resolve(argv[2]) : latestSessionDir();
+    if (!dir) {
+      process.stdout.write('No sessions yet.\n');
+      return 0;
+    }
+    const store = new RequestStore(join(dir, 'requests'));
+    const pending = store.list().filter(request => request.status === 'pending');
+    for (const request of pending) {
+      store.decide(request.id, command === 'approve' ? 'approved' : 'denied');
+    }
+    process.stdout.write(`${pending.length} request(s) ${command === 'approve' ? 'approved' : 'denied'}.\n`);
     return 0;
   }
 

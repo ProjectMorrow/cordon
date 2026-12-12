@@ -78,8 +78,10 @@ one line per refused action.
 
 ### What does not work yet
 
-- Nothing is pushed on the person's behalf yet, and a push is not stopped when
-  a record is missing.
+- Pushes: cordon now reads each push to GitHub as it leaves and writes an exit
+  record for the commits in it before letting it through. If no record can be
+  written, the push is refused. This path has unit tests but has not yet been
+  tried with a real push.
 - Agents other than Claude Code: their session files are not read, so the
   record lists commits but no messages.
 - An agent can change its own settings folder, because it must write there to
