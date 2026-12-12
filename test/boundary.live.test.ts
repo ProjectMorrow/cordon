@@ -44,20 +44,28 @@ function runIn(dir: string, script: string) {
 
 describe.skipIf(!live)('a command inside the boundary', () => {
   it('cannot read a protected folder or write outside the project', () => {
-    const dir = project({ files: { write: ['./src'] }, network: { unlisted: 'deny' } });
     const outside = join(tmpdir(), `cordon-outside-${Date.now()}.txt`);
+    // A private folder that exists on every system, unlike ~/.ssh on a
+    // fresh machine.
+    const privateDir = mkdtempSync(join(tmpdir(), 'cordon-private-'));
+    writeFileSync(join(privateDir, 'secret.txt'), 'private');
+    const dir = project({
+      files: { write: ['./src'], denyRead: [privateDir] },
+      network: { unlisted: 'deny' },
+    });
     try {
       const result = runIn(
         dir,
-        `ls ~/.ssh >/dev/null 2>&1; echo "ssh=$?"; touch '${outside}' 2>/dev/null; echo "outside=$?"; echo ok > src/a.txt; echo "inside=$?"`
+        `cat '${join(privateDir, 'secret.txt')}' >/dev/null 2>&1; echo "private=$?"; touch '${outside}' 2>/dev/null; echo "outside=$?"; echo ok > src/a.txt; echo "inside=$?"`
       );
-      expect(result.output).toContain('ssh=1');
+      expect(result.output).toContain('private=1');
       expect(result.output).toContain('outside=1');
       expect(result.output).toContain('inside=0');
       expect(existsSync(outside)).toBe(false);
       expect(existsSync(join(dir, 'src', 'a.txt'))).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+      rmSync(privateDir, { recursive: true, force: true });
     }
   });
 
