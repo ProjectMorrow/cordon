@@ -26,9 +26,55 @@ standing between an agent and a mistake is the agent's own "allow?" prompt.
   or an upload has to include what the agent did and which user request it was
   answering.
 
-> **Status: design stage.** There is no working code yet. Do not rely on `cordon`
-> for anything today.
+> **Status: early prototype.** `cordon run` starts a command inside the
+> boundary on macOS and Linux today. It is a safety net against mistakes and
+> damage, not yet a defence against a deliberately malicious program.
 
+## Try it
+
+```bash
+npm install
+npm run build
+cp cordon.example.json cordon.json   # then edit it
+
+node dist/cli.js check                # show what the policy allows
+node dist/cli.js run -- <any command> # run it inside the boundary
+```
+
+For an agent, the command is the agent's own:
+
+```bash
+node dist/cli.js run -- claude
+```
+
+While it runs, any request for a host the policy does not list pauses and
+prints an id. Decide it from another terminal:
+
+```bash
+node dist/cli.js requests
+node dist/cli.js approve <id>
+node dist/cli.js deny <id>
+```
+
+Everything cordon writes goes to `~/.cordon/sessions/`. Each session folder
+holds the policy that was in force, the requests made, and `block-log.jsonl`,
+one line per refused action.
+
+### What works today
+
+- A policy file controls which folders the agent may write to and which it may
+  never read.
+- Only listed hosts can be reached. Any other host waits for a person, or is
+  refused if the policy says so.
+- Secrets stay on the host. The agent sees a placeholder, and the real value is
+  added only to requests sent to the hosts named in the policy.
+- The limits apply to the agent and to everything it starts.
+
+### What does not work yet
+
+- Exit records: they are designed but not built.
+- Windows support has not been tested.
+- Some sites fail certificate checks inside the boundary, even when allowed.
 ## Why
 
 Two things are missing from the tools we use every day.
