@@ -97,6 +97,14 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
       hosts: policy.exits.recordPushesTo,
       record: writeRecord,
       log: exit => exitLog.add(exit),
+      secretForHost: host => {
+        // Only when exactly one secret in the policy is allowed for this host.
+        const matching = Object.values(policy.secrets).filter(secret =>
+          secret.injectTo.some(allowed => allowed.toLowerCase() === host)
+        );
+        if (matching.length !== 1) return undefined;
+        return process.env[matching[0].env] || undefined;
+      },
     });
   }
 

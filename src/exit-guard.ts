@@ -49,6 +49,24 @@ export interface PushExit {
   recordId?: string;
 }
 
+/**
+ * Git sends a token as a username and password pair. Inside the sandbox the
+ * password is the placeholder, so the real value is put back here, on the
+ * host, just before the request goes out.
+ */
+export function restoreBasicAuth(authorization: string | null, realSecret: string): string | null {
+  if (!authorization) return null;
+  const [scheme, encoded] = authorization.split(' ');
+  if (scheme?.toLowerCase() !== 'basic' || !encoded) return null;
+  const decoded = Buffer.from(encoded, 'base64').toString('utf8');
+  const separator = decoded.indexOf(':');
+  if (separator < 0) return null;
+  const password = decoded.slice(separator + 1);
+  if (!password.startsWith('fake_value_')) return null;
+  const credentials = Buffer.from(`${decoded.slice(0, separator)}:${realSecret}`).toString('base64');
+  return `Basic ${credentials}`;
+}
+
 export interface ExitGuardOptions {
   /** Hosts whose pushes are recorded. */
   hosts: string[];
@@ -56,6 +74,10 @@ export interface ExitGuardOptions {
   record(commits: string[]): Promise<ExitRecord | null>;
   /** Every push is appended here, recorded or not. */
   log(exit: PushExit): void;
+  /** The real secret for a host, when the policy gives one. */
+  secretForHost?: (host: string) => string | undefined;
+  /** Headers that were changed, for the log. */
+  onSubstitute?: (host: string) => void;
 }
 
 /**
@@ -65,12 +87,23 @@ export interface ExitGuardOptions {
  */
 export function makeExitGuard(options: ExitGuardOptions) {
   const recorded = new Set(options.hosts.map(host => host.toLowerCase()));
+  const secretForHost = options.secretForHost ?? (() => undefined);
+  const restoreHeader = (request: Request, host: string): RequestDecision | null => {
+    const real = secretForHost(host);
+    if (!real) return null;
+    const restored = restoreBasicAuth(request.headers.get('authorization'), real);
+    if (!restored) return null;
+    options.onSubstitute?.(host);
+    return { action: 'allow', removeHeaders: ['authorization'], setHeaders: [['Authorization', restored]] };
+  };
+
   return async (request: Request): Promise<RequestDecision> => {
     const url = new URL(request.url);
     const host = url.hostname.toLowerCase();
+    const restore = restoreHeader(request, host);
     const isPush =
       request.method.toUpperCase() === 'POST' && url.pathname.endsWith('/git-receive-pack');
-    if (!isPush || !recorded.has(host)) return { action: 'allow' };
+    if (!isPush || !recorded.has(host)) return restore ?? { action: 'allow' };
 
     const shas = extractPushedShas(await readHead(request));
     let record: ExitRecord | null = null;
@@ -85,7 +118,7 @@ export function makeExitGuard(options: ExitGuardOptions) {
       };
     }
     options.log({ at: new Date().toISOString(), host, commits: shas, recordId: record?.id });
-    return { action: 'allow' };
+    return restore ?? { action: 'allow' };
   };
 }
 

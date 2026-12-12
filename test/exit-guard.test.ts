@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { RequestDecision } from '@anthropic-ai/sandbox-runtime';
-import { ExitLog, extractPushedShas, makeExitGuard } from '../src/exit-guard.js';
+import {
+  ExitLog,
+  extractPushedShas,
+  makeExitGuard,
+  restoreBasicAuth,
+} from '../src/exit-guard.js';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -89,5 +94,39 @@ describe('exit guard', () => {
     );
     expect(decision.action).toBe('deny');
     expect(decision.reason).toContain('disk full');
+  });
+});
+
+describe('token in a git request', () => {
+  it('puts the real token back in place of the placeholder', async () => {
+    const fake = 'fake_value_abc';
+    const basic = (user: string, password: string) =>
+      `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`;
+    expect(restoreBasicAuth(basic('x-access-token', fake), 'real-token')).toBe(
+      basic('x-access-token', 'real-token')
+    );
+    // A request that already carries a real token, or no token, is left alone.
+    expect(restoreBasicAuth(basic('x-access-token', 'real-token'), 'real-token')).toBeNull();
+    expect(restoreBasicAuth('Bearer fake_value_abc', 'real-token')).toBeNull();
+    expect(restoreBasicAuth(null, 'real-token')).toBeNull();
+
+    let substituted = 0;
+    const guard = makeExitGuard({
+      hosts: [],
+      record: async () => null,
+      log: () => undefined,
+      secretForHost: host => (host === 'github.com' ? 'real-token' : undefined),
+      onSubstitute: () => {
+        substituted += 1;
+      },
+    });
+    const decision = await guard(
+      new Request('https://github.com/acme/app.git/info/refs?service=git-upload-pack', {
+        headers: { authorization: basic('x-access-token', fake) },
+      })
+    );
+    expect(decision.action).toBe('allow');
+    expect(decision.setHeaders).toEqual([['Authorization', basic('x-access-token', 'real-token')]]);
+    expect(substituted).toBe(1);
   });
 });
