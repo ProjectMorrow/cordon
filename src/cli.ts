@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { compilePolicy, describePolicy, parsePolicy } from './policy.js';
 import { run } from './launcher.js';
 import { RequestStore } from './requests.js';
@@ -9,10 +9,17 @@ import { RequestStore } from './requests.js';
 const sessionsRoot = join(homedir(), '.cordon', 'sessions');
 
 /** The most recently created session folder. */
+function sessionDirs(): string[] {
+  if (!existsSync(sessionsRoot)) return [];
+  return readdirSync(sessionsRoot)
+    .map(name => join(sessionsRoot, name))
+    .filter(dir => statSync(dir).isDirectory())
+    .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+}
+
 function latestSessionDir(): string | null {
-  if (!existsSync(sessionsRoot)) return null;
-  const dirs = readdirSync(sessionsRoot).sort();
-  return dirs.length > 0 ? join(sessionsRoot, dirs[dirs.length - 1]) : null;
+  const dirs = sessionDirs();
+  return dirs.length > 0 ? dirs[0] : null;
 }
 
 function loadPolicy(file: string) {
@@ -29,6 +36,10 @@ Usage:
       cordon.json in the current folder.
   cordon check [file]
       Check a policy file and show what it allows.
+  cordon sessions
+      List recent sessions with a one-line summary of each.
+  cordon show [session folder]
+      Print a session's exit record: commits, messages and refused actions.
   cordon requests [session folder]
       List requests for extra access. Defaults to the latest session.
   cordon approve <id> | cordon deny <id>
@@ -83,6 +94,50 @@ async function main(): Promise<number> {
     return 0;
   }
 
+  if (command === 'sessions') {
+    const dirs = sessionDirs().slice(0, 20);
+    if (dirs.length === 0) {
+      process.stdout.write('No sessions yet.\n');
+      return 0;
+    }
+    for (const dir of dirs) {
+      const name = dir.split(sep).pop() ?? dir;
+      const recordFile = join(dir, 'exit-record.json');
+      const record = existsSync(recordFile) ? JSON.parse(readFileSync(recordFile, 'utf8')) : null;
+      const summary = record
+        ? `${record.commits?.length ?? 0} commit(s), ${record.blockedActions ?? 0} refused`
+        : 'no exit record';
+      process.stdout.write(`${name}  ${summary}\n`);
+    }
+    return 0;
+  }
+
+  if (command === 'show') {
+    const dir = argv[1] ? resolve(argv[1]) : latestSessionDir();
+    if (!dir) {
+      process.stdout.write('No sessions yet.\n');
+      return 0;
+    }
+    const recordFile = join(dir, 'exit-record.json');
+    if (!existsSync(recordFile)) {
+      process.stdout.write(`No exit record in ${dir}.\n`);
+      return 1;
+    }
+    const record = JSON.parse(readFileSync(recordFile, 'utf8'));
+    const lines = [
+      `Session:   ${record.session}`,
+      `Project:   ${record.project}`,
+      `Agent:     ${record.agentCommand}`,
+      `Commits:   ${(record.commits ?? []).map((commit: { subject: string }) => commit.subject).join('; ') || 'none'}`,
+      `Messages:  ${record.userMessagesSource}`,
+      ...(record.userMessages ?? []).map((message: string, index: number) => `  ${index + 1}. ${message.replace(/\s+/g, ' ').slice(0, 200)}`),
+      `Refused:   ${record.blockedActions}`,
+      ...(record.blockedExamples ?? []).map((line: string) => `  ${line}`),
+    ];
+    process.stdout.write(`${lines.join('\n')}\n`);
+    return 0;
+  }
+
   if (command === 'requests') {
     const dir = argv[1] ? resolve(argv[1]) : latestSessionDir();
     if (!dir) {
@@ -123,9 +178,8 @@ async function main(): Promise<number> {
       process.stderr.write(`Usage: cordon ${command} <id>\n`);
       return 1;
     }
-    const dirs = existsSync(sessionsRoot) ? readdirSync(sessionsRoot).sort() : [];
-    for (const name of [...dirs].reverse()) {
-      const store = new RequestStore(join(sessionsRoot, name, 'requests'));
+    for (const dir of sessionDirs()) {
+      const store = new RequestStore(join(dir, 'requests'));
       if (store.get(id)) {
         store.decide(id, command === 'approve' ? 'approved' : 'denied');
         process.stdout.write(`${id}: ${command === 'approve' ? 'approved' : 'denied'}\n`);
