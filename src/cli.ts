@@ -142,5 +142,6 @@ async function main(): Promise<number> {
 
 main().catch(error => {
   process.stderr.write(`cordon: ${error instanceof Error ? error.message : String(error)}\n`);
-  process.exitCode = 1;
+  // Leave immediately: the engine's helpers can keep the process alive.
+  process.exit(1);
 });

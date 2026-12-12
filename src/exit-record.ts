@@ -56,8 +56,19 @@ export function isGitRepo(cwd: string): boolean {
   }
 }
 
+function hasCommits(cwd: string): boolean {
+  try {
+    git(cwd, ['rev-parse', '--verify', 'HEAD']);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Commits reachable from HEAD that were made at or after `since` (ms). */
 export function commitsSince(cwd: string, since: number): CommitFacts[] {
+  // A new repository has no commits to list.
+  if (!hasCommits(cwd)) return [];
   const sinceIso = new Date(since).toISOString();
   const format = '%H%x1f%s%x1f%an';
   const output = git(cwd, ['log', '--reverse', `--since=${sinceIso}`, `--format=${format}`, 'HEAD']);

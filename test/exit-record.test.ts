@@ -45,6 +45,17 @@ describe('exit record', () => {
     expect(commits.map(commit => commit.subject)).toEqual(['second']);
   });
 
+  it('handles a repository that has no commits yet', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cordon-empty-'));
+    git(dir, ['init', '-q']);
+    expect(commitsSince(dir, 0)).toEqual([]);
+    const record = buildExitRecord(
+      { session: dir, project: dir, agentCommand: 'sh', startedAt: 0, blockedActions: 0, id: 'r' },
+      '/nonexistent'
+    );
+    expect(record.commits).toEqual([]);
+  });
+
   it('keeps the person messages and drops tool results and reminders', () => {
     const home = fakeHome('/work/project', [
       { type: 'user', message: { role: 'user', content: 'Fix the login bug' } },
