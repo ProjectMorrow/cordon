@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
-import { compilePolicy, describePolicy, parsePolicy } from '../src/policy.js';
+import { agentStateDirs, compilePolicy, describePolicy, parsePolicy } from '../src/policy.js';
 
 const cwd = '/work/project';
 
@@ -36,6 +36,14 @@ describe('cordon policy', () => {
   it('expands paths relative to the project folder', () => {
     const engine = compilePolicy(parsePolicy({ files: { write: ['./src'] } }), { cwd });
     expect(engine.filesystem.allowWrite).toEqual([resolve(cwd, 'src')]);
+  });
+
+  it('opens only the state folder of the agent being started', () => {
+    expect(agentStateDirs(['claude'])).toEqual(['~/.claude']);
+    expect(agentStateDirs(['/usr/local/bin/codex', 'exec'])).toEqual(['~/.codex']);
+    expect(agentStateDirs(['sh', '-c'])).toEqual([]);
+    const engine = compilePolicy(parsePolicy({}), { cwd, command: ['claude'] });
+    expect(engine.filesystem.allowWrite).toContain(resolve(homedir(), '.claude'));
   });
 
   it('describes the boundary to the agent', () => {

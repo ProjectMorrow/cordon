@@ -59,7 +59,26 @@ export type Policy = z.infer<typeof PolicySchema>;
 export const DEFAULT_DENY_READ = ['~/.ssh', '~/.gnupg', '~/.netrc'];
 
 /** Hosts the agent itself needs to work. These carry no agent credentials. */
-const ALWAYS_ALLOWED_HOSTS = ['api.anthropic.com'];
+const ALWAYS_ALLOWED_HOSTS = ['api.anthropic.com', 'statsig.anthropic.com'];
+
+/**
+ * Where known agents keep their own settings and session notes. An agent
+ * cannot run without writing here. The rest of the home folder stays closed.
+ */
+export const AGENT_STATE_DIRS: Record<string, string[]> = {
+  claude: ['~/.claude'],
+  codex: ['~/.codex'],
+  gemini: ['~/.gemini'],
+};
+
+/** The state folders for whichever known agent is being started. */
+export function agentStateDirs(command: string[]): string[] {
+  const first = command[0]?.split('/').pop() ?? '';
+  for (const [name, dirs] of Object.entries(AGENT_STATE_DIRS)) {
+    if (first.includes(name)) return dirs;
+  }
+  return [];
+}
 
 /** Expand `~` and resolve a path against the project folder. */
 export function expandPath(path: string, cwd: string): string {
@@ -80,10 +99,12 @@ export function parsePolicy(raw: unknown): Policy {
  */
 export function compilePolicy(
   policy: Policy,
-  options: { cwd: string }
+  options: { cwd: string; command?: string[] }
 ): SandboxRuntimeConfig {
   const cwd = options.cwd;
-  const writeRoots = policy.files.write.length > 0 ? policy.files.write : ['.'];
+  const projectWrites = policy.files.write.length > 0 ? policy.files.write : ['.'];
+  const stateDirs = agentStateDirs(options.command ?? []);
+  const writeRoots = [...projectWrites, ...stateDirs];
 
   const credentials: NonNullable<SandboxRuntimeConfig['credentials']> = {};
   const secretNames = Object.keys(policy.secrets);
