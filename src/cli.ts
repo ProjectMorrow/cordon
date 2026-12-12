@@ -70,7 +70,9 @@ async function main(): Promise<number> {
       policyFile,
       command: agentCommand,
     });
-    return result.exitCode;
+    // The engine's network helpers can keep the process alive after the
+    // command has finished. Leave now that everything is written.
+    process.exit(result.exitCode);
   }
 
   if (command === 'check') {
