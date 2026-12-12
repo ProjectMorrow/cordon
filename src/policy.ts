@@ -45,6 +45,12 @@ export const PolicySchema = z.object({
       })
     )
     .default({}),
+  exits: z
+    .object({
+      /** Git hosts whose pushes are recorded before they are let through. */
+      recordPushesTo: z.array(z.string()).default(['github.com']),
+    })
+    .default({}),
   approvals: z
     .object({
       /** How long a request waits for a person before it is refused. */
@@ -59,7 +65,18 @@ export type Policy = z.infer<typeof PolicySchema>;
 export const DEFAULT_DENY_READ = ['~/.ssh', '~/.gnupg', '~/.netrc'];
 
 /** Hosts the agent itself needs to work. These carry no agent credentials. */
-const ALWAYS_ALLOWED_HOSTS = ['api.anthropic.com', 'statsig.anthropic.com'];
+const ALWAYS_ALLOWED_HOSTS = ['api.anthropic.com'];
+
+/** Hosts a known agent contacts for its own operation. */
+const AGENT_HOSTS: Record<string, string[]> = {
+  claude: [
+    'statsig.anthropic.com',
+    'sentry.io',
+    'claude.ai',
+    'platform.claude.com',
+    'console.anthropic.com',
+  ],
+};
 
 /**
  * Where known agents keep their own settings and session notes. An agent
@@ -70,6 +87,12 @@ export const AGENT_STATE_DIRS: Record<string, string[]> = {
   codex: ['~/.codex'],
   gemini: ['~/.gemini'],
 };
+
+/** The name of the known agent in a command, if there is one. */
+export function firstAgent(command: string[]): string | null {
+  const first = command[0]?.split('/').pop() ?? '';
+  return Object.keys(AGENT_STATE_DIRS).find(name => first.includes(name)) ?? null;
+}
 
 /** The state folders for whichever known agent is being started. */
 export function agentStateDirs(command: string[]): string[] {
@@ -105,6 +128,8 @@ export function compilePolicy(
   const projectWrites = policy.files.write.length > 0 ? policy.files.write : ['.'];
   const stateDirs = agentStateDirs(options.command ?? []);
   const writeRoots = [...projectWrites, ...stateDirs];
+  const agent = firstAgent(options.command ?? []);
+  const agentHosts = agent ? (AGENT_HOSTS[agent] ?? []) : [];
 
   const credentials: NonNullable<SandboxRuntimeConfig['credentials']> = {};
   const secretNames = Object.keys(policy.secrets);
@@ -126,9 +151,11 @@ export function compilePolicy(
       denyWrite: [],
     },
     network: {
-      allowedDomains: [...ALWAYS_ALLOWED_HOSTS, ...policy.network.allow],
+      allowedDomains: [...ALWAYS_ALLOWED_HOSTS, ...agentHosts, ...policy.network.allow],
       deniedDomains: policy.network.deny,
       strictAllowlist: policy.network.unlisted === 'deny',
+      // Read pushes so an exit record can be written first.
+      tlsTerminate: policy.exits.recordPushesTo.length > 0 ? {} : undefined,
     },
     credentials,
   };

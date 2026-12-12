@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -33,17 +33,34 @@ function writePolicy(dir: string, policy: unknown): void {
   writeFileSync(join(dir, 'cordon.json'), JSON.stringify(policy));
 }
 
-function runIn(dir: string, script: string) {
-  const result = spawnSync(
-    process.execPath,
-    [cli, 'run', '--policy', join(dir, 'cordon.json'), '--', '/bin/sh', '-c', script],
-    { cwd: dir, encoding: 'utf8', env: { ...process.env, HOME: homedir() } }
-  );
-  return { status: result.status, output: result.stdout + result.stderr };
+/**
+ * Start cordon and wait for it to finish. If it never does, stop it after
+ * 45 seconds and return what it printed, so a hang can be read about.
+ */
+function runIn(dir: string, script: string): Promise<{ status: number | null; output: string; killed: boolean }> {
+  return new Promise(resolve => {
+    const child = spawn(
+      process.execPath,
+      [cli, 'run', '--policy', join(dir, 'cordon.json'), '--', '/bin/sh', '-c', script],
+      { cwd: dir, env: { ...process.env, HOME: homedir() } }
+    );
+    let output = '';
+    let killed = false;
+    child.stdout.on('data', chunk => (output += chunk));
+    child.stderr.on('data', chunk => (output += chunk));
+    const timer = setTimeout(() => {
+      killed = true;
+      child.kill('SIGKILL');
+    }, 45000);
+    child.on('close', status => {
+      clearTimeout(timer);
+      resolve({ status, output, killed });
+    });
+  });
 }
 
 describe.skipIf(!live)('a command inside the boundary', () => {
-  it('cannot read a protected folder or write outside the project', () => {
+  it('cannot read a protected folder or write outside the project', async () => {
     const outside = join(tmpdir(), `cordon-outside-${Date.now()}.txt`);
     // A private folder that exists on every system, unlike ~/.ssh on a
     // fresh machine.
@@ -54,10 +71,11 @@ describe.skipIf(!live)('a command inside the boundary', () => {
       network: { unlisted: 'deny' },
     });
     try {
-      const result = runIn(
+      const result = await runIn(
         dir,
         `cat '${join(privateDir, 'secret.txt')}' >/dev/null 2>&1; echo "private=$?"; touch '${outside}' 2>/dev/null; echo "outside=$?"; echo ok > src/a.txt; echo "inside=$?"`
       );
+      expect(result.killed, result.output).toBe(false);
       expect(result.output).toContain('private=1');
       expect(result.output).toContain('outside=1');
       expect(result.output).toContain('inside=0');
@@ -69,17 +87,18 @@ describe.skipIf(!live)('a command inside the boundary', () => {
     }
   });
 
-  it('refuses a host the policy does not allow and records it', () => {
+  it('refuses a host the policy does not allow and records it', async () => {
     const dir = project({
       files: { write: ['./src'] },
       network: { unlisted: 'deny' },
       approvals: { timeoutSeconds: 1 },
     });
     try {
-      const result = runIn(
+      const result = await runIn(
         dir,
         `curl -s -o /dev/null -w "%{http_code}" --max-time 15 http://example.com; echo; echo "curl=$?"`
       );
+      expect(result.killed, result.output).toBe(false);
       // The engine's proxy answers a refused plain-HTTP request with 403.
       const code = result.output.match(/(?:^|\n)(\d{3})\ncurl=/)?.[1];
       expect(code === '403' || code === '000').toBe(true);

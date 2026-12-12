@@ -33,6 +33,8 @@ Usage:
       List requests for extra access. Defaults to the latest session.
   cordon approve <id> | cordon deny <id>
       Decide a request from another terminal.
+  cordon approve --all | cordon deny --all
+      Decide every pending request of the latest session.
 
 Everything cordon writes goes to ~/.cordon/sessions/.
 `;
@@ -68,7 +70,9 @@ async function main(): Promise<number> {
       policyFile,
       command: agentCommand,
     });
-    return result.exitCode;
+    // The engine's network helpers can keep the process alive after the
+    // command has finished. Leave now that everything is written.
+    process.exit(result.exitCode);
   }
 
   if (command === 'check') {
@@ -98,6 +102,21 @@ async function main(): Promise<number> {
     return 0;
   }
 
+  if ((command === 'approve' || command === 'deny') && argv[1] === '--all') {
+    const dir = argv[2] ? resolve(argv[2]) : latestSessionDir();
+    if (!dir) {
+      process.stdout.write('No sessions yet.\n');
+      return 0;
+    }
+    const store = new RequestStore(join(dir, 'requests'));
+    const pending = store.list().filter(request => request.status === 'pending');
+    for (const request of pending) {
+      store.decide(request.id, command === 'approve' ? 'approved' : 'denied');
+    }
+    process.stdout.write(`${pending.length} request(s) ${command === 'approve' ? 'approved' : 'denied'}.\n`);
+    return 0;
+  }
+
   if (command === 'approve' || command === 'deny') {
     const id = argv[1];
     if (!id) {
@@ -123,5 +142,6 @@ async function main(): Promise<number> {
 
 main().catch(error => {
   process.stderr.write(`cordon: ${error instanceof Error ? error.message : String(error)}\n`);
-  process.exitCode = 1;
+  // Leave immediately: the engine's helpers can keep the process alive.
+  process.exit(1);
 });
