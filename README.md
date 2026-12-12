@@ -89,6 +89,9 @@ one line per refused action.
   record lists commits but no messages.
 - Add-ons and hooks that are already installed run outside the boundary. New
   ones cannot be installed from inside it, but existing ones are not covered.
+- Secrets kept in the agent's own configuration files can be read by the agent,
+  because the agent needs those files to run. Give agents secrets through the
+  policy instead, so they stay on the host.
 - Windows support has not been tested.
 - Some sites fail certificate checks inside the boundary, even when allowed.
 ## Why
