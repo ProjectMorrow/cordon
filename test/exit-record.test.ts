@@ -78,9 +78,28 @@ describe('exit record', () => {
   });
 
   it('says plainly when the agent is not understood', () => {
-    const result = readUserMessages('codex', '/work/project', 0, '/nonexistent');
+    const result = readUserMessages(null, '/work/project', 0, '/nonexistent');
     expect(result.messages).toEqual([]);
     expect(result.source).toContain('not read');
+  });
+
+  it('does not mistake a command that mentions an agent for that agent', () => {
+    const home = fakeHome('/work/project', [
+      { type: 'user', message: { role: 'user', content: 'private' } },
+    ]);
+    const record = buildExitRecord(
+      {
+        session: '',
+        project: '/work/project',
+        agentCommand: 'sh -c cat ~/.claude/settings.json',
+        startedAt: 0,
+        blockedActions: 0,
+        id: 'r',
+      },
+      home
+    );
+    expect(record.userMessages).toEqual([]);
+    expect(record.userMessagesSource).toContain('not read');
   });
 
   it('builds a record from what cordon saw and notes each commit', () => {
@@ -93,8 +112,10 @@ describe('exit record', () => {
         session: join(home, 'session'),
         project: repo,
         agentCommand: 'claude',
+        agent: 'claude',
         startedAt: 0,
         blockedActions: 3,
+        blockedLines: ['deny network-outbound a.example:443', 'deny file-write ~/x'],
         id: 'record-1',
       },
       home
@@ -102,6 +123,7 @@ describe('exit record', () => {
     expect(record.commits.map(commit => commit.subject)).toEqual(['first']);
     expect(record.userMessages).toEqual(['Add the first file']);
     expect(record.blockedActions).toBe(3);
+    expect(record.blockedExamples).toEqual(['deny network-outbound a.example:443', 'deny file-write ~/x']);
 
     writeRecordNote(repo, record);
     expect(git(repo, ['notes', '--ref=cordon', 'show', record.commits[0].sha])).toContain(

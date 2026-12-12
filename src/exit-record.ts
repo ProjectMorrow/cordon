@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { firstAgent } from './policy.js';
 
 export interface CommitFacts {
   sha: string;
@@ -23,6 +24,8 @@ export interface ExitRecord {
   /** The user's own messages, exactly as recorded by the agent. */
   userMessages: string[];
   blockedActions: number;
+  /** The first refused actions, in the engine's words. */
+  blockedExamples: string[];
   /** Where the user messages came from, or why there are none. */
   userMessagesSource: string;
 }
@@ -94,12 +97,12 @@ function textOf(content: unknown): string {
  * is understood today; other agents yield an empty list with a reason.
  */
 export function readUserMessages(
-  agentCommand: string,
+  agent: string | null,
   project: string,
   since: number,
   home: string = homedir()
 ): { messages: string[]; source: string } {
-  if (!/\bclaude\b/.test(agentCommand)) {
+  if (agent !== 'claude') {
     return { messages: [], source: 'not read: only Claude Code session files are understood' };
   }
   const encoded = project.replace(/[^a-zA-Z0-9]/g, '-');
@@ -152,15 +155,18 @@ export function buildExitRecord(
     session: string;
     project: string;
     agentCommand: string;
+    /** The known agent, if any. */
+    agent?: string | null;
     startedAt: number;
     blockedActions: number;
+    blockedLines?: string[];
     id: string;
   },
   home: string = homedir()
 ): ExitRecord {
   const commits = isGitRepo(input.project) ? commitsSince(input.project, input.startedAt) : [];
   const { messages, source } = readUserMessages(
-    input.agentCommand,
+    input.agent ?? firstAgent([input.agentCommand.split(' ')[0] ?? '']),
     input.project,
     input.startedAt,
     home
@@ -175,6 +181,7 @@ export function buildExitRecord(
     commits,
     userMessages: messages,
     blockedActions: input.blockedActions,
+    blockedExamples: (input.blockedLines ?? []).slice(-20),
     userMessagesSource: source,
   };
 }

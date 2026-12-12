@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
 import { BlockLog } from './block-log.js';
-import { compilePolicy, describePolicy, parsePolicy } from './policy.js';
+import { compilePolicy, describePolicy, firstAgent, parsePolicy } from './policy.js';
 import { RequestStore } from './requests.js';
 import { buildExitRecord, isGitRepo, writeRecordNote } from './exit-record.js';
 import { ExitLog, makeExitGuard, recordIdFor } from './exit-guard.js';
@@ -75,8 +75,12 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
         session: sessionDir,
         project: options.cwd,
         agentCommand: options.command.join(' '),
+        agent: firstAgent(options.command),
         startedAt,
         blockedActions: SandboxManager.getSandboxViolationStore().getCount(),
+        blockedLines: SandboxManager.getSandboxViolationStore()
+          .getViolations(10000)
+          .map(violation => violation.line),
         id: recordIdFor(sessionDir, onlyCommits ?? []),
       },
       options.home
@@ -142,7 +146,8 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
       return true;
     }
     return { allow: false as const, reason: `cordon: ${decision.reason}` };
-  });
+  }, true);
+
 
   const commandId = randomUUID();
   const wrapped = await SandboxManager.wrapWithSandboxArgv(
@@ -190,6 +195,7 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
     session: sessionDir,
     project: options.cwd,
     agentCommand: options.command.join(' '),
+    agent: firstAgent(options.command),
     startedAt,
     blockedActions: SandboxManager.getSandboxViolationStore().getCount(),
     id: randomUUID(),
