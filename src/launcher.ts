@@ -5,10 +5,23 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
 import { BlockLog } from './block-log.js';
-import { compilePolicy, describePolicy, firstAgent, parsePolicy } from './policy.js';
+import {
+  compilePolicy,
+  configuredAgentHosts,
+  describePolicy,
+  firstAgent,
+  parsePolicy,
+} from './policy.js';
+import { RememberedHosts } from './remembered.js';
 import { RequestStore } from './requests.js';
 import { buildExitRecord, isGitRepo, writeRecordNote } from './exit-record.js';
-import { ExitLog, makeExitGuard, recordIdFor } from './exit-guard.js';
+import {
+  ExitLog,
+  TrafficLog,
+  makeExitGuard,
+  recordIdFor,
+  withTrafficLog,
+} from './exit-guard.js';
 
 export interface RunOptions {
   /** Only tests set this. It stands in for the user's home folder. */
@@ -49,7 +62,11 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
   const policyText = await import('node:fs/promises')
     .then(fs => fs.readFile(options.policyFile, 'utf8'));
   const policy = parsePolicy(JSON.parse(policyText));
-  const engineConfig = compilePolicy(policy, { cwd: options.cwd, command: options.command });
+  const engineConfig = compilePolicy(policy, {
+    cwd: options.cwd,
+    command: options.command,
+    home: options.home,
+  });
 
   const startedAt = Date.now();
   const sessionDir = newSessionDir(options.home);
@@ -67,6 +84,8 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
 
   // Hosts a person has approved during this run.
   const approved = new Set<string>();
+  const remembered = new RememberedHosts(join(options.home ?? homedir(), '.cordon', 'remembered-hosts.json'));
+  const rememberedNow = new Set<string>();
 
   const exitLog = new ExitLog(join(sessionDir, 'exit-log.jsonl'));
   const writeRecord = async (onlyCommits?: string[]) => {
@@ -96,20 +115,34 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
     writeRecordNote(options.cwd, record);
     return record;
   };
-  if (policy.exits.recordPushesTo.length > 0) {
-    engineConfig.network.filterRequest = makeExitGuard({
+  const trafficLog = new TrafficLog(join(sessionDir, 'traffic-log.jsonl'));
+  const guard = makeExitGuard({
       hosts: policy.exits.recordPushesTo,
       record: writeRecord,
       log: exit => exitLog.add(exit),
-      secretForHost: host => {
-        // Only when exactly one secret in the policy is allowed for this host.
-        const matching = Object.values(policy.secrets).filter(secret =>
-          secret.injectTo.some(allowed => allowed.toLowerCase() === host)
-        );
-        if (matching.length !== 1) return undefined;
-        return process.env[matching[0].env] || undefined;
-      },
-    });
+    secretForHost: host => {
+      // Only when exactly one secret in the policy is allowed for this host.
+      const matching = Object.values(policy.secrets).filter(secret =>
+        secret.injectTo.some(allowed => allowed.toLowerCase() === host)
+      );
+      if (matching.length !== 1) return undefined;
+      return process.env[matching[0].env] || undefined;
+    },
+  });
+  if (policy.exits.recordPushesTo.length > 0 || policy.network.logTraffic) {
+    // Every request is read and written down. Pushes are recorded first.
+    engineConfig.network.filterRequest = policy.network.logTraffic
+      ? withTrafficLog(guard, trafficLog)
+      : guard;
+  }
+
+  const configured = policy.network.allowConfiguredAgentHosts
+    ? configuredAgentHosts(options.command, options.cwd, options.home)
+    : [];
+  if (configured.length > 0) {
+    process.stderr.write(
+      `[cordon] Allowed without asking because your own agent setup names them: ${configured.join(', ')}\n`
+    );
   }
 
   const dependencies = SandboxManager.checkDependencies();
@@ -123,6 +156,11 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
   await SandboxManager.initialize(engineConfig, async params => {
     const key = `${params.host}:${params.port ?? '*'}`;
     if (approved.has(key)) return true;
+    const hostKey = params.port === undefined || params.port === 443 ? params.host : key;
+    if (policy.network.rememberApprovals && remembered.has(hostKey)) {
+      rememberedNow.add(hostKey);
+      return true;
+    }
     if (policy.network.unlisted === 'deny') {
       return {
         allow: false as const,
@@ -143,6 +181,7 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
     const decision = await requests.waitFor(request.id, policy.approvals.timeoutSeconds);
     if (decision.allowed) {
       approved.add(key);
+      if (policy.network.rememberApprovals) remembered.add(hostKey);
       return true;
     }
     return { allow: false as const, reason: `cordon: ${decision.reason}` };
@@ -185,6 +224,12 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
   const open = requests.list().filter(request => request.status === 'pending');
   for (const request of open) requests.decide(request.id, 'denied');
 
+  if (rememberedNow.size > 0) {
+    process.stderr.write(
+      `[cordon] Allowed because you approved them before: ${[...rememberedNow].join(', ')}.\n` +
+        '          To forget one, remove it from ~/.cordon/remembered-hosts.json.\n'
+    );
+  }
   process.stderr.write(
     `\n[cordon] The command exited with code ${exitCode}.\n` +
       `[cordon] ${blocked} blocked action(s) were logged. Open requests refused: ${open.length}.\n`

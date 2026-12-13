@@ -33,27 +33,23 @@ standing between an agent and a mistake is the agent's own "allow?" prompt.
 ## Try it
 
 ```bash
-npm install
-npm run build
-cp cordon.example.json cordon.json   # then edit it
-
-node dist/cli.js check                # show what the policy allows
-node dist/cli.js run -- <any command> # run it inside the boundary
+sh scripts/install.sh   # build it and put "cordon" on your PATH
+cd your-project
+cordon init             # create cordon.json, then edit it
+cordon check            # show what the policy allows
+cordon run -- claude    # start the agent inside the boundary
 ```
 
-For an agent, the command is the agent's own:
-
-```bash
-node dist/cli.js run -- claude
-```
+`cordon run -- <any command>` runs anything inside the boundary. Node 22 or
+later is needed to build it.
 
 While it runs, any request for a host the policy does not list pauses and
 prints an id. Decide it from another terminal:
 
 ```bash
-node dist/cli.js requests
-node dist/cli.js approve <id>
-node dist/cli.js deny <id>
+cordon requests
+cordon approve <id>
+cordon deny <id>
 ```
 
 Everything cordon writes goes to `~/.cordon/sessions/`. Each session folder
@@ -61,8 +57,8 @@ holds the policy that was in force, the requests made, `block-log.jsonl`, one
 line per refused action, and the exit record.
 
 ```bash
-node dist/cli.js sessions      # recent sessions, one line each
-node dist/cli.js show          # the latest exit record: commits, messages, refused actions
+cordon sessions      # recent sessions, one line each
+cordon show          # the latest exit record: commits, messages, refused actions
 ```
 
 ### What works today
@@ -80,6 +76,10 @@ node dist/cli.js show          # the latest exit record: commits, messages, refu
 - Secrets stay on the host. The agent sees a placeholder, and the real value is
   added only to requests sent to the hosts named in the policy.
 - The limits apply to the agent and to everything it starts.
+- Every request that leaves is written down, with its host, path and the
+  answer it received, in the session's `traffic-log.jsonl`.
+- Hosts from the connections already set up in your agent are allowed without
+  asking. A host you approve is remembered, so it is not asked for again.
 - The agent cannot change its own settings, hooks or add-ons, in its folder or
   in the project. A changed setting could start a program the boundary never
   sees.

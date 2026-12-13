@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { resolve } from 'node:path';
-import { agentStateDirs, compilePolicy, describePolicy, parsePolicy } from '../src/policy.js';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import {
+  agentStateDirs,
+  compilePolicy,
+  configuredAgentHosts,
+  describePolicy,
+  parsePolicy,
+} from '../src/policy.js';
 
 const cwd = '/work/project';
 
@@ -48,6 +56,28 @@ describe('cordon policy', () => {
     expect(engine.filesystem.denyWrite).toContain(resolve(homedir(), '.claude/settings*.json'));
     expect(engine.filesystem.denyWrite).toContain(resolve(cwd, '.claude/settings*.json'));
     expect(compilePolicy(parsePolicy({}), { cwd }).filesystem.denyWrite).toEqual([]);
+  });
+
+  it('allows the hosts the agent is already set up to use', () => {
+    const home = mkdtempSync(join(tmpdir(), 'cordon-home-'));
+    writeFileSync(
+      join(home, '.claude.json'),
+      JSON.stringify({
+        mcpServers: {
+          figma: { url: 'https://mcp.figma.com/mcp' },
+          local: { command: 'npx', args: ['server'] },
+        },
+      })
+    );
+    expect(configuredAgentHosts(['claude'], cwd, home)).toEqual(['mcp.figma.com']);
+    expect(configuredAgentHosts(['sh'], cwd, home)).toEqual([]);
+    const withIt = compilePolicy(parsePolicy({}), { cwd, command: ['claude'], home });
+    expect(withIt.network.allowedDomains).toContain('mcp.figma.com');
+    const withoutIt = compilePolicy(
+      parsePolicy({ network: { allowConfiguredAgentHosts: false } }),
+      { cwd, command: ['claude'], home }
+    );
+    expect(withoutIt.network.allowedDomains).not.toContain('mcp.figma.com');
   });
 
   it('describes the boundary to the agent', () => {

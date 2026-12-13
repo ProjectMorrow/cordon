@@ -5,7 +5,10 @@ import {
   extractPushedShas,
   makeExitGuard,
   restoreBasicAuth,
+  TrafficLog,
+  withTrafficLog,
 } from '../src/exit-guard.js';
+import type { IncomingHttpHeaders } from 'node:http';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -128,5 +131,33 @@ describe('token in a git request', () => {
     expect(decision.action).toBe('allow');
     expect(decision.setHeaders).toEqual([['Authorization', basic('x-access-token', 'real-token')]]);
     expect(substituted).toBe(1);
+  });
+});
+
+describe('traffic log', () => {
+  it('writes down every request and the answer it got', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cordon-traffic-'));
+    const log = new TrafficLog(join(dir, 'traffic-log.jsonl'));
+    const guarded = withTrafficLog(async (request: Request) => {
+      if (request.url.includes('blocked.test')) {
+        return { action: 'deny', reason: 'not allowed by cordon' as const };
+      }
+      return { action: 'allow' as const };
+    }, log);
+    const allowed = await guarded(
+      new Request('https://api.github.com/repos?token=secret', { method: 'GET' })
+    );
+    expect(allowed.onResponse).toBeTypeOf('function');
+    allowed.onResponse?.(200, {} as unknown as IncomingHttpHeaders);
+    const refused = await guarded(new Request('https://blocked.test/x', { method: 'POST' }));
+    expect(refused.action).toBe('deny');
+    const lines = readFileSync(join(dir, 'traffic-log.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line));
+    expect(lines[0]).toMatchObject({ method: 'GET', host: 'api.github.com', path: '/repos', status: 200 });
+    // The query, which can hold a secret, is not written.
+    expect(JSON.stringify(lines)).not.toContain('secret');
+    expect(lines[1]).toMatchObject({ host: 'blocked.test', refused: 'not allowed by cordon' });
   });
 });
