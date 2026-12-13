@@ -1,5 +1,5 @@
 {
-  "name": "@projectmorrow/cordon",
+  "name": "cordon-boundary",
   "version": "0.1.0",
   "description": "A boundary for coding agents that the agent cannot change: one policy file, any agent, enforced outside the agent.",
   "type": "module",
