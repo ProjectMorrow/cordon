@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { compilePolicy, describePolicy, parsePolicy } from './policy.js';
 import { run } from './launcher.js';
+import { doctor, inGitRepo, initPolicy, inspectPolicy } from './inspect.js';
 import { RequestStore } from './requests.js';
 
 const sessionsRoot = join(homedir(), '.cordon', 'sessions');
@@ -31,11 +32,15 @@ function usage(): string {
   return `cordon: a boundary for coding agents that the agent cannot change
 
 Usage:
+  cordon init
+      Create a starting cordon.json in the current folder.
+  cordon check [file]
+      Check a policy file and show what it allows.
+  cordon doctor
+      Check that the sandbox engine can run on this machine.
   cordon run [--policy <file>] -- <agent command>
       Start an agent inside the boundary. The policy file defaults to
       cordon.json in the current folder.
-  cordon check [file]
-      Check a policy file and show what it allows.
   cordon sessions
       List recent sessions with a one-line summary of each.
   cordon show [session folder]
@@ -86,11 +91,30 @@ async function main(): Promise<number> {
     process.exit(result.exitCode);
   }
 
+  if (command === 'doctor') {
+    const result = doctor();
+    process.stdout.write(`${result.lines.join('\n')}\n`);
+    return result.ok ? 0 : 1;
+  }
+
+  if (command === 'init') {
+    const created = initPolicy(join(process.cwd(), 'cordon.json'));
+    process.stdout.write(
+      created ? 'Created cordon.json. Edit it, then run "cordon check".\n' : 'cordon.json already exists. It was left alone.\n'
+    );
+    if (!inGitRepo(process.cwd())) {
+      process.stdout.write('This folder is not a git repository, so pushes will not be recorded.\n');
+    }
+    return 0;
+  }
+
   if (command === 'check') {
     const file = argv[1] ? resolve(argv[1]) : join(process.cwd(), 'cordon.json');
-    const policy = loadPolicy(file);
-    compilePolicy(policy, { cwd: process.cwd() });
-    process.stdout.write(`${describePolicy(policy)}\n`);
+    if (!existsSync(file)) {
+      process.stderr.write(`No policy file at ${file}. Run "cordon init" to create one.\n`);
+      return 1;
+    }
+    process.stdout.write(`${inspectPolicy(file, process.cwd()).join('\n')}\n`);
     return 0;
   }
 
