@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cordon: a boundary for coding agents that the agent cannot change</title>
+<meta name="description" content="One policy file. Any agent. Enforced outside the agent. Every exit explained.">
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --text:#e8eaee; --muted:#9aa3b2; --line:#2a2f3a; --accent:#7dd3a8; --code:#12151b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:17px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:960px; margin:0 auto; padding:48px 24px 80px; }
+  h1 { font-size:2.4rem; line-height:1.15; margin:0 0 16px; letter-spacing:-.02em; }
+  h2 { font-size:1.35rem; margin:48px 0 12px; letter-spacing:-.01em; }
+  p { margin:0 0 14px; }
+  a { color:var(--accent); }
+  .tag { color:var(--accent); font-weight:600; letter-spacing:.08em; text-transform:uppercase; font-size:.8rem; }
+  .lead { font-size:1.2rem; color:var(--muted); max-width:640px; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:16px; margin:28px 0; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px; }
+  .card b { display:block; margin-bottom:6px; }
+  .card p { margin:0; color:var(--muted); font-size:.95rem; }
+  pre { background:var(--code); border:1px solid var(--line); border-radius:8px; padding:14px 16px; overflow:auto; font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace; }
+  code { font: .92em ui-monospace,SFMono-Regular,Menlo,monospace; background:var(--code); border-radius:4px; padding:1px 5px; }
+  pre code { background:none; padding:0; }
+  table { border-collapse:collapse; width:100%; margin:16px 0; }
+  th,td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  .note { border-left:3px solid var(--accent); padding:8px 14px; color:var(--muted); }
+  .buttons { display:flex; gap:12px; flex-wrap:wrap; margin:24px 0; }
+  .button { display:inline-block; padding:10px 16px; border-radius:8px; text-decoration:none; font-weight:600; border:1px solid var(--line); background:var(--panel); color:var(--text); }
+  .button.primary { background:var(--accent); border-color:var(--accent); color:#0f1115; }
+  footer { margin-top:56px; color:var(--muted); font-size:.9rem; border-top:1px solid var(--line); padding-top:16px; }
+</style>
+</head>
+<body>
+<main>
+
+<p class="tag">Open source &middot; Apache 2.0 &middot; early prototype</p>
+<h1>A boundary for coding agents that the agent itself cannot change.</h1>
+<p class="lead">A coding agent runs with the same access as the person who started it. cordon puts one policy file between the agent and everything else, and writes down what happened.</p>
+
+<div class="buttons">
+  <a class="button primary" href="https://github.com/ProjectMorrow/cordon">View on GitHub</a>
+  <a class="button" href="#quickstart">Quick start</a>
+  <a class="button" href="walkthrough.md">A walk through real runs</a>
+</div>
+
+<div class="cards">
+  <div class="card"><b>One policy file</b><p>Say which folders an agent may write to, which it may never read, which hosts it may reach, and which secrets it may use without seeing them.</p></div>
+  <div class="card"><b>Enforced outside the agent</b><p>The limits are applied by the operating system, not by the agent's own prompts. A denied action stays denied even if the agent tries to grant itself permission.</p></div>
+  <div class="card"><b>Every exit explained</b><p>When work leaves, cordon records the commits and your own messages. The agent is never asked to explain itself.</p></div>
+</div>
+
+<h2 id="quickstart">Quick start</h2>
+<p>Node 22 or later. macOS and Linux are supported today.</p>
+<pre><code>npm install -g @projectmorrow/cordon
+cd your-project
+cordon init             <span style="color:#7f8794"># creates cordon.json; edit it</span>
+cordon check            <span style="color:#7f8794"># shows what the policy allows</span>
+cordon run -- claude    <span style="color:#7f8794"># the agent starts inside the boundary</span></code></pre>
+<p>Use the agent as usual. When it tries to reach a host the policy does not list, cordon prints a request. Decide it from another terminal:</p>
+<pre><code>cordon requests
+cordon approve &lt;id&gt;     <span style="color:#7f8794"># or: cordon approve --all</span>
+cordon deny &lt;id&gt;</code></pre>
+
+<h2>What the policy looks like</h2>
+<pre><code>{
+  "files":   { "write": ["./src", "./test"] },
+  "network": { "allow": ["github.com", "api.github.com"], "unlisted": "ask" },
+  "secrets": { "GITHUB_TOKEN": { "env": "GITHUB_TOKEN", "injectTo": ["github.com"] } }
+}</code></pre>
+<p>The agent never sees the real token. It holds a placeholder, and cordon adds the real value only to requests sent to the hosts named in the policy.</p>
+
+<h2>What it does</h2>
+<table>
+  <tr><th>What cordon does</th><th>How you see it</th></tr>
+  <tr><td>Stops the agent reading protected folders and writing outside the project</td><td>The command fails with "Operation not permitted"</td></tr>
+  <tr><td>Lets only listed hosts be reached, and asks you about any other</td><td>A request with an id to approve or refuse</td></tr>
+  <tr><td>Keeps secrets on your machine</td><td>The agent sees a placeholder value</td></tr>
+  <tr><td>Writes down every request that leaves</td><td><code>traffic-log.jsonl</code> in the session folder</td></tr>
+  <tr><td>Refuses actions and records why</td><td><code>block-log.jsonl</code></td></tr>
+  <tr><td>Records the commits made and the messages you sent</td><td><code>cordon show</code> and a note on each commit</td></tr>
+</table>
+
+<h2>Why it exists</h2>
+<p>Every major coding agent now ships a sandbox. Each one covers only its own agent, uses its own settings, and can be left by the agent itself. Claude Code's documentation says its sandbox is off until you turn it on and "isn't a security boundary", because the agent can rerun a command outside it. Developers describe the result as all or nothing.</p>
+<p>cordon takes a different approach: the policy is applied by the host, so the agent cannot loosen it, and the same policy works for any agent started through cordon.</p>
+
+<h2>Honest limits</h2>
+<p class="note">This is a safety net against mistakes and damage, not yet a defence against a deliberately malicious program. Nothing has been run inside the boundary on Windows. Secrets stored in the agent's own configuration files can be read by the agent. On macOS, refused file operations do not always appear in the block log.</p>
+
+<footer>
+  cordon is developed in the open by <a href="https://github.com/ProjectMorrow">ProjectMorrow</a> under the Apache 2.0 licence.
+  It uses <a href="https://github.com/anthropics/sandbox-runtime">Anthropic's Sandbox Runtime</a> underneath.
+  &middot; <a href="research.md">Research notes</a> &middot; <a href="walkthrough.md">Walkthrough</a>
+</footer>
+
+</main>
+</body>
+</html>
