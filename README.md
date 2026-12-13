@@ -5,7 +5,8 @@
 **One policy file. Any agent. Enforced outside the agent. Every exit explained.**
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
-[![Status](https://img.shields.io/badge/status-design%20stage-orange.svg)](#status)
+[![Status](https://img.shields.io/badge/status-early%20prototype-orange.svg)](#status)
+[![Website](https://img.shields.io/badge/website-projectmorrow.github.io%2Fcordon-7dd3a8.svg)](https://projectmorrow.github.io/cordon/)
 
 </div>
 
@@ -33,12 +34,18 @@ standing between an agent and a mistake is the agent's own "allow?" prompt.
 ## Try it
 
 ```bash
-sh scripts/install.sh   # build it and put "cordon" on your PATH
+npm install -g @projectmorrow/cordon
 cd your-project
 cordon init             # create cordon.json, then edit it
 cordon check            # show what the policy allows
 cordon run -- claude    # start the agent inside the boundary
 ```
+
+Or run it once without installing: `npx @projectmorrow/cordon doctor`. Bun and
+pnpm users can use `bunx @projectmorrow/cordon` and `pnpm dlx @projectmorrow/cordon`.
+
+To install from the source instead, run `sh scripts/install.sh` in the project
+folder. Node 22 or later is needed either way.
 
 `cordon run -- <any command>` runs anything inside the boundary. Node 22 or
 later is needed to build it.
