@@ -2,21 +2,23 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
-import { compilePolicy, parsePolicy } from './policy.js';
+import { compilePolicy, parsePolicy, DEFAULT_DENY_READ } from './policy.js';
 
+/** Check whether the sandbox engine can run on this machine. */
 export function doctor(): { ok: boolean; lines: string[] } {
   const lines: string[] = [];
   const check = SandboxManager.checkDependencies();
   if (check.errors.length === 0) {
-    lines.push(`Sandbox engine: ready (${process.platform}).`);
+    lines.push(`Sandbox engine: ready on ${process.platform}.`);
   } else {
     lines.push(...check.errors.map(error => `Sandbox engine problem: ${error}`));
+    lines.push('On Linux, install bubblewrap, socat and ripgrep.');
   }
   for (const warning of check.warnings) lines.push(`Note: ${warning}`);
   return { ok: check.errors.length === 0, lines };
 }
 
-/** Check a policy file and say what it will do, without starting anything. */
+/** Say what a policy will do, without starting anything. */
 export function inspectPolicy(file: string, cwd: string): string[] {
   const policy = parsePolicy(JSON.parse(readFileSync(file, 'utf8')));
   compilePolicy(policy, { cwd });
@@ -26,7 +28,9 @@ export function inspectPolicy(file: string, cwd: string): string[] {
       ? `May write: ${policy.files.write.join(', ')}`
       : 'May write: this folder only'
   );
-  lines.push(`May never read: ${policy.files.denyRead.join(', ') || 'the usual private folders'}`);
+  lines.push(
+    `May never read: ${[...DEFAULT_DENY_READ, ...policy.files.denyRead].join(', ')}`
+  );
   lines.push(`May reach without asking: ${policy.network.allow.join(', ') || 'no extra hosts'}`);
   lines.push(
     policy.network.unlisted === 'ask'
@@ -36,7 +40,7 @@ export function inspectPolicy(file: string, cwd: string): string[] {
   const secrets = Object.keys(policy.secrets);
   lines.push(
     secrets.length > 0
-      ? `Secrets kept on this machine: ${secrets.join(', ')}`
+      ? `Secrets kept on this machine: ${secrets.map(name => policy.secrets[name].env).join(', ')}`
       : 'Secrets kept on this machine: none'
   );
   lines.push(
@@ -68,14 +72,13 @@ const EXAMPLE = {
   },
 };
 
-/** Create a starting policy in a project folder. */
+/** Create a starting policy. Returns false when one already exists. */
 export function initPolicy(file: string): boolean {
   if (existsSync(file)) return false;
   writeFileSync(file, `${JSON.stringify(EXAMPLE, null, 2)}\n`, { mode: 0o600 });
   return true;
 }
 
-/** True when git is installed and the folder is inside a repository. */
 export function inGitRepo(cwd: string): boolean {
   try {
     execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd, stdio: 'ignore' });
