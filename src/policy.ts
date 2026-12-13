@@ -1,4 +1,6 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { join, sep } from 'node:path';
 import { isAbsolute, resolve } from 'node:path';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
 import { z } from 'zod';
@@ -28,6 +30,16 @@ export const PolicySchema = z.object({
        * `ask` pauses until a person decides. `deny` refuses.
        */
       unlisted: z.enum(['ask', 'deny']).default('ask'),
+      /**
+       * Hosts of the connections already configured in the agent's own setup
+       * are allowed without asking. They were set up by the person using the
+       * agent, and asking for each one on every run made sessions unusable.
+       */
+      allowConfiguredAgentHosts: z.boolean().default(true),
+      /** Write one line for every request that leaves, allowed or refused. */
+      logTraffic: z.boolean().default(true),
+      /** Remember a host once a person has approved it, so it is not asked again. */
+      rememberApprovals: z.boolean().default(true),
     })
     .default({}),
   /**
@@ -75,6 +87,8 @@ const AGENT_HOSTS: Record<string, string[]> = {
     'claude.ai',
     'platform.claude.com',
     'console.anthropic.com',
+    'mcp-proxy.anthropic.com',
+    'registry.npmjs.org',
   ],
 };
 
@@ -102,6 +116,73 @@ export const AGENT_STATE_DIRS: Record<string, string[]> = {
   codex: ['~/.codex'],
   gemini: ['~/.gemini'],
 };
+
+/**
+ * Hosts named in the connections an agent is already configured to use. Only
+ * Claude Code is read today: its user-level file and a project-level one.
+ */
+export function configuredAgentHosts(
+  command: string[],
+  cwd: string,
+  home: string = homedir()
+): string[] {
+  if (firstAgent(command) !== 'claude') return [];
+  const hosts = new Set<string>();
+  const read = (file: string) => {
+    try {
+      const config = JSON.parse(readFileSync(file, 'utf8')) as { mcpServers?: Record<string, { url?: string }> };
+      for (const server of Object.values(config.mcpServers ?? {})) {
+        if (!server?.url) continue;
+        try {
+          const host = new URL(server.url).hostname;
+          if (host) hosts.add(host.toLowerCase());
+        } catch {
+          /* not a URL: a local program with no host */
+        }
+      }
+    } catch {
+      /* no file or not JSON */
+    }
+  };
+  read(join(home, '.claude.json'));
+  read(join(cwd, '.mcp.json'));
+  // Connections that arrive as add-ons are described in their own files.
+  const plugins = join(home, '.claude', 'plugins');
+  if (existsSync(plugins)) {
+    for (const file of readdirSync(plugins, { recursive: true, encoding: 'utf8' })) {
+      const name = file.split(sep).pop() ?? '';
+      if (!/(^|[.-])mcp\.json$/.test(name)) continue;
+      collectUrls(join(plugins, file), hosts);
+    }
+  }
+  return [...hosts];
+}
+
+/** Add the host of every web address named in a JSON file of connections. */
+function collectUrls(file: string, hosts: Set<string>): void {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return;
+  }
+  const visit = (node: unknown) => {
+    if (typeof node === 'string') {
+      if (!/^https?:\/\//.test(node)) return;
+      try {
+        const host = new URL(node).hostname;
+        if (host) hosts.add(host.toLowerCase());
+      } catch {
+        /* not a valid address */
+      }
+    } else if (Array.isArray(node)) {
+      node.forEach(visit);
+    } else if (node && typeof node === 'object') {
+      Object.values(node).forEach(visit);
+    }
+  };
+  visit(parsed);
+}
 
 /** The name of the known agent in a command, if there is one. */
 export function firstAgent(command: string[]): string | null {
@@ -137,9 +218,12 @@ export function parsePolicy(raw: unknown): Policy {
  */
 export function compilePolicy(
   policy: Policy,
-  options: { cwd: string; command?: string[] }
+  options: { cwd: string; command?: string[]; home?: string }
 ): SandboxRuntimeConfig {
   const cwd = options.cwd;
+  const configured = policy.network.allowConfiguredAgentHosts
+    ? configuredAgentHosts(options.command ?? [], cwd, options.home)
+    : [];
   const projectWrites = policy.files.write.length > 0 ? policy.files.write : ['.'];
   const stateDirs = agentStateDirs(options.command ?? []);
   const writeRoots = [...projectWrites, ...stateDirs];
@@ -166,11 +250,14 @@ export function compilePolicy(
       denyWrite: agent ? (AGENT_PROTECTED_SETTINGS[agent] ?? []).map(path => expandPath(path, cwd)) : [],
     },
     network: {
-      allowedDomains: [...ALWAYS_ALLOWED_HOSTS, ...agentHosts, ...policy.network.allow],
+      allowedDomains: [...ALWAYS_ALLOWED_HOSTS, ...agentHosts, ...configured, ...policy.network.allow],
       deniedDomains: policy.network.deny,
       strictAllowlist: policy.network.unlisted === 'deny',
-      // Read pushes so an exit record can be written first.
-      tlsTerminate: policy.exits.recordPushesTo.length > 0 ? {} : undefined,
+      // Reading each request lets cordon record it and record pushes first.
+      // The engine gives the sandboxed program a trust file that includes this
+      // certificate along with the normal ones.
+      tlsTerminate:
+        policy.exits.recordPushesTo.length > 0 || policy.network.logTraffic ? {} : undefined,
     },
     credentials,
   };
