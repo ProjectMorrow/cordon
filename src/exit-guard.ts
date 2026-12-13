@@ -134,6 +134,66 @@ export class ExitLog {
   }
 }
 
+export interface TrafficEntry {
+  at: string;
+  method: string;
+  host: string;
+  /** The path without its query, which may hold secrets. */
+  path: string;
+  status?: number;
+  refused?: string;
+}
+
+/** One line for every request that leaves through cordon, allowed or refused. */
+export class TrafficLog {
+  private readonly file: string;
+  constructor(file: string) {
+    mkdirSync(join(file, '..'), { recursive: true });
+    this.file = file;
+  }
+  add(entry: TrafficEntry): void {
+    appendFileSync(this.file, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+  }
+}
+
+/**
+ * Wrap a request filter so that every request is written down: its method,
+ * host and path, and the answer it got.
+ */
+export function withTrafficLog(
+  inner: (request: Request) => Promise<RequestDecision>,
+  log: TrafficLog
+): (request: Request) => Promise<RequestDecision> {
+  return async (request: Request) => {
+    const url = new URL(request.url);
+    const entry: TrafficEntry = {
+      at: new Date().toISOString(),
+      method: request.method,
+      host: url.hostname,
+      path: url.pathname,
+    };
+    let decision: RequestDecision;
+    try {
+      decision = await inner(request);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      log.add({ ...entry, refused: reason });
+      throw error;
+    }
+    if (decision.action === 'deny') {
+      log.add({ ...entry, refused: decision.reason ?? 'refused' });
+      return decision;
+    }
+    return {
+      ...decision,
+      onResponse: status => {
+        log.add({ ...entry, status });
+        void decision.onResponse?.(status, {});
+      },
+    };
+  };
+}
+
 /** A short stable id for a record, from what it covers. */
 export function recordIdFor(session: string, commits: string[]): string {
   return createHash('sha256').update(`${session}:${commits.join(',')}`).digest('hex').slice(0, 16);
