@@ -44,6 +44,10 @@ cordon run -- claude    # start the agent inside the boundary
 Or run it once without installing: `npx @projectmorrow/cordon doctor`. Bun and
 pnpm users can use `bunx @projectmorrow/cordon` and `pnpm dlx @projectmorrow/cordon`.
 
+A JSON Schema for `cordon.json` is available at
+[`schema/cordon.schema.json`](./schema/cordon.schema.json) for editor validation
+and autocomplete.
+
 To install from the source instead, run `sh scripts/install.sh` in the project
 folder. Node 22 or later is needed either way.
 
