@@ -10,6 +10,8 @@ import {
   connectionRules,
   connectionUsage,
   connectionUsageMarkdown,
+  shadowFindings,
+  shadowFindingsMarkdown,
   decideBinding,
   type ConnectionRule,
 } from '../src/exit-guard.js';
@@ -314,5 +316,29 @@ describe('what each connection was used for', () => {
     expect(usage[0]).toMatchObject({ name: 'github', sent: 1, refused: 1 });
     expect(usage[0].paths.map(p => p.path)).toEqual(['/user', '/repos']);
     expect(connectionUsageMarkdown(usage)).toContain('github: 1 request(s) sent, 1 refused');
+  });
+});
+
+describe('a rule that is not enforced yet', () => {
+  const guard = makeExitGuard({
+    hosts: [],
+    record: async () => null,
+    log: () => undefined,
+    shadowDeny: ['Pastebin.com'],
+  });
+
+  it('lets the request through and writes down what the rule would have refused', async () => {
+    const lines: Parameters<TrafficLog['add']>[0][] = [];
+    const guarded = withTrafficLog(guard, { add: entry => lines.push(entry) } as TrafficLog);
+    (await guarded(new Request('https://pastebin.com/api', { method: 'POST' }))).onResponse?.(200, {});
+    (await guarded(new Request('https://example.com/other'))).onResponse?.(200, {});
+    expect(lines.map(line => [line.host, line.shadow])).toEqual([
+      ['pastebin.com', 'network.deny'],
+      ['example.com', undefined],
+    ]);
+    const findings = shadowFindings(lines);
+    expect(findings).toEqual([{ rule: 'network.deny', host: 'pastebin.com', count: 1, paths: ['/api'] }]);
+    expect(shadowFindingsMarkdown(findings)).toContain('network.deny would have refused 1 request(s) to pastebin.com');
+    expect(shadowFindingsMarkdown([])).toContain('No request');
   });
 });
