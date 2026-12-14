@@ -15,7 +15,14 @@
       "injectTo": ["api.github.com"]
     }
   },
+  "connections": {
+    "github": {
+      "baseUrl": "https://api.github.com",
+      "secret": "GITHUB_TOKEN"
+    }
+  },
   "approvals": {
-    "timeoutSeconds": 300
+    "timeoutSeconds": 300,
+    "require": ["push"]
   }
 }
