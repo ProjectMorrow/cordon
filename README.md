@@ -265,7 +265,6 @@ denied it and the time. The log is the audit trail for both parts of the project
 | Tool | What it does | Why it is not enough for us |
 | --- | --- | --- |
 | Claude Code, Codex CLI, Gemini CLI, Copilot CLI, Cursor | Built-in sandboxes | One vendor's agent, one private format, and the agent can ask to leave |
-| [Sandbox Runtime](https://github.com/anthropics/sandbox-runtime) | Wraps any command in filesystem and network limits | Close in spirit. The policy format and the exit record are what we want to do differently |
 | [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/security) | Runs several agents in a small virtual machine with credential injection | Heavier than a launcher. Closest existing product |
 | [ai-jail](https://github.com/akitaonrails/ai-jail) | Wraps agents in an operating-system sandbox | Calls itself accident prevention, not a boundary |
 | [MXC](https://github.com/microsoft/mxc) | Library of isolation backends driven by a JSON policy | A building block we may reuse |

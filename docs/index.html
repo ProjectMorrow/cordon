@@ -30,7 +30,6 @@
   .buttons { display:flex; gap:12px; flex-wrap:wrap; margin:24px 0; }
   .button { display:inline-block; padding:10px 16px; border-radius:8px; text-decoration:none; font-weight:600; border:1px solid var(--line); background:var(--panel); color:var(--text); }
   .button.primary { background:var(--accent); border-color:var(--accent); color:#0f1115; }
-  footer { margin-top:56px; color:var(--muted); font-size:.9rem; border-top:1px solid var(--line); padding-top:16px; }
 </style>
 </head>
 <body>
@@ -93,11 +92,6 @@ cordon deny &lt;id&gt;</code></pre>
 <h2>Honest limits</h2>
 <p class="note">This is a safety net against mistakes and damage, not yet a defence against a deliberately malicious program. Nothing has been run inside the boundary on Windows. Secrets stored in the agent's own configuration files can be read by the agent. On macOS, refused file operations do not always appear in the block log.</p>
 
-<footer>
-  cordon is developed in the open by <a href="https://github.com/ProjectMorrow">ProjectMorrow</a> under the Apache 2.0 licence.
-  It uses <a href="https://github.com/anthropics/sandbox-runtime">Anthropic's Sandbox Runtime</a> underneath.
-  &middot; <a href="https://github.com/ProjectMorrow/cordon/blob/main/docs/RESEARCH.md">Research notes</a> &middot; <a href="https://github.com/ProjectMorrow/cordon/blob/main/docs/WALKTHROUGH.md">Walkthrough</a>
-</footer>
 
 </main>
 </body>

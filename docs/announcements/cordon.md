@@ -36,7 +36,7 @@ First comment under your own post:
 > - Every request that leaves is written down, and every refused action is recorded.
 > - When work leaves, cordon records the commits and your own messages.
 >
-> It runs on macOS and Linux, uses Anthropic's open-source Sandbox Runtime underneath, and is Apache 2.0.
+> It runs on macOS and Linux and is Apache 2.0.
 >
 > What it is not: a defence against a deliberately malicious program. It has not been run inside the boundary on Windows.
 >
