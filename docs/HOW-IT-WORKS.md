@@ -152,6 +152,7 @@ one and `cordon check` shows what it allows.
 | `secrets` | Secrets the agent uses without seeing, and the hosts they may go to | Done |
 | `approvals` | How long a request waits for a person | Done |
 | `exits` | Which git hosts have pushes recorded first | Done |
+| `connections` | Named services whose credential cordon holds. Each has an address, the way the credential is sent, the name of a variable on the host holding it, and the paths it may be used for | Done |
 
 **Not yet** in the file: named connections with their own credentials,
 one-time tokens, limits on time or spending, approvals for folders and actions,
@@ -165,22 +166,43 @@ and a way to share one policy across several projects.
 | Secrets as placeholders | Working for secrets named in the policy |
 | Approvals for hosts | Working |
 | Records of traffic and commits | Working, with the gaps listed above |
-| Credentials for every connection the agent uses | Not started |
-| One-time tokens | Not started |
+| Credentials for every connection named in the policy | Working |
+| A tool that insists on its own key file or its own variable, pointed at cordon's local proxy | Not started |
+| A token per run | Working; one-use or timed tokens not started |
 | Approvals for folders, tools and single actions | Not started |
 | One session snapshot | Working (`cordon snapshot`) |
 | Record sent to GitHub with a pull request | Not started |
 | Windows inside the boundary | Not tried |
 
-## 8. Planned: every connection through cordon
+## 8. Every connection through cordon
 
-**Not yet.** The aim is that the agent never holds a credential of any kind.
+**Partly done.** A connection named in the policy works like this:
+
+1. `cordon.json` names the service, its address, and a variable on the host that
+   holds the credential.
+2. At the start of a session cordon creates one token and hands it to the agent
+   in the `CORDON_TOKEN` variable. The agent never receives the credential.
+3. The agent calls the service with that token in place of a credential, or with
+   no credential at all.
+4. cordon adds the real credential just before the request goes out, and only
+   for requests to that address. It refuses a request that carries a credential
+   the agent brought itself.
+
+Tried with the real GitHub API: with the token, the call succeeded; with a made-up
+key, cordon refused it; with nothing, cordon added the credential.
+
+**Not yet:** tools that read a key from their own file or variable on the host.
+Those need a local proxy, where cordon gives the tool a local address and adds
+the credential on the way out. **Not yet:** a token that works once only, or for
+a set time.
+
+The aim remains that the agent never holds a credential of any kind.
 
 | Kind of connection | Today | Planned |
 | --- | --- | --- |
 | A secret named in the policy | Placeholder inside, real value added by cordon | Unchanged |
-| A tool server the agent connects to, such as an MCP server | Configured in the agent, with its own stored credential | Named in the policy. cordon holds the credential and gives the agent a placeholder |
-| A one-time token | None | Issued by cordon for one use, for a set time, or for one named purpose |
+| A connection named in `cordon.json` (any service reached over HTTP, a tool server included) | **Done.** cordon holds the credential. The agent gets one token per run and presents it in place of the credential. cordon adds the real value only for requests to that connection's address. A request carrying a credential of the agent's own is refused |
+| A token per run | **Done.** One token per session, presented in place of every credential. Not yet: one use only, or a set lifetime |
 | A database or other service | Not handled | Same as a tool server |
 
 ## 9. Planned: approvals for more than hosts

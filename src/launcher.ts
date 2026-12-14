@@ -16,8 +16,10 @@ import { RememberedHosts } from './remembered.js';
 import { RequestStore } from './requests.js';
 import { buildExitRecord, isGitRepo, writeRecordNote } from './exit-record.js';
 import {
+  ConnectionRule,
   ExitLog,
   TrafficLog,
+  connectionRules,
   makeExitGuard,
   recordIdFor,
   withTrafficLog,
@@ -116,11 +118,14 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
     return record;
   };
   const trafficLog = new TrafficLog(join(sessionDir, 'traffic-log.jsonl'));
-  const guard = makeExitGuard({
-      hosts: policy.exits.recordPushesTo,
-      record: writeRecord,
-      log: exit => exitLog.add(exit),
+  const guardOptions: Parameters<typeof makeExitGuard>[0] = {
+    hosts: policy.exits.recordPushesTo,
+    record: writeRecord,
+    log: exit => exitLog.add(exit),
     secretForHost: host => {
+      // A connection's credential comes first: it is the one cordon holds.
+      const rule = (connectionRules(policy.connections).get(host) ?? [])[0];
+      if (rule) return process.env[policy.connections[rule.name].secret] || undefined;
       // Only when exactly one secret in the policy is allowed for this host.
       const matching = Object.values(policy.secrets).filter(secret =>
         secret.injectTo.some(allowed => allowed.toLowerCase() === host)
@@ -128,12 +133,35 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
       if (matching.length !== 1) return undefined;
       return process.env[matching[0].env] || undefined;
     },
-  });
-  if (policy.exits.recordPushesTo.length > 0 || policy.network.logTraffic) {
+  };
+  const runToken = randomUUID().replace(/-/g, '');
+  guardOptions.connections = connectionRules(policy.connections);
+  guardOptions.runToken = runToken;
+  if (Object.keys(policy.connections).length > 0) {
+    engineConfig.network.allowedDomains = [
+      ...engineConfig.network.allowedDomains,
+      ...[...new Set(Object.values(policy.connections).map(connection => {
+        try {
+          return new URL(connection.baseUrl).hostname;
+        } catch {
+          return '';
+        }
+      }).filter(Boolean))],
+    ];
+    process.stderr.write(
+      `[cordon] Connections held by cordon: ${Object.keys(policy.connections).join(', ')}. ` +
+        'Use the token in CORDON_TOKEN in place of their credentials.\n'
+    );
+  }
+  if (
+    policy.exits.recordPushesTo.length > 0 ||
+    policy.network.logTraffic ||
+    Object.keys(policy.connections).length > 0
+  ) {
     // Every request is read and written down. Pushes are recorded first.
     engineConfig.network.filterRequest = policy.network.logTraffic
-      ? withTrafficLog(guard, trafficLog)
-      : guard;
+      ? withTrafficLog(makeExitGuard(guardOptions), trafficLog)
+      : makeExitGuard(guardOptions);
   }
 
   const configured = policy.network.allowConfiguredAgentHosts
@@ -208,6 +236,7 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
       CORDON: '1',
       CORDON_SESSION_DIR: sessionDir,
       CORDON_CONTEXT: context,
+      CORDON_TOKEN: runToken,
     },
     stdio: 'inherit',
   });

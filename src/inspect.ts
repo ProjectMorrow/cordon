@@ -43,14 +43,21 @@ export function inspectPolicy(file: string, cwd: string): string[] {
       ? `Secrets kept on this machine: ${secrets.map(name => policy.secrets[name].env).join(', ')}`
       : 'Secrets kept on this machine: none'
   );
+  const connectionNames = Object.keys(policy.connections);
+  lines.push(
+    connectionNames.length > 0
+      ? `Connections cordon holds the credential for: ${connectionNames.join(', ')}`
+      : 'Connections cordon holds the credential for: none'
+  );
   lines.push(
     policy.exits.recordPushesTo.length > 0
       ? `Pushes recorded before leaving: ${policy.exits.recordPushesTo.join(', ')}`
       : 'Pushes recorded before leaving: none'
   );
-  const missing = Object.values(policy.secrets)
-    .map(secret => secret.env)
-    .filter(name => !process.env[name]);
+  const missing = [
+    ...Object.values(policy.secrets).map(secret => secret.env),
+    ...Object.values(policy.connections).map(connection => connection.secret),
+  ].filter(name => !process.env[name]);
   for (const name of missing) lines.push(`Not set in this terminal: ${name}`);
   return lines;
 }
