@@ -1,11 +1,10 @@
 name: Publish Package
 
-# Publishes to npm when a version tag is pushed. Authentication comes from
-# GitHub itself, so no npm token is stored anywhere.
+# Publishes to npm. Authentication comes from GitHub itself, so no npm token
+# is stored anywhere. Started by hand, because npm must first be told to trust
+# this repository; until then each run would be refused.
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
 
 permissions:
   id-token: write

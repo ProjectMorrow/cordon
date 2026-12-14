@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -19,6 +19,10 @@ describe('cordon policy', () => {
     const engine = compilePolicy(policy, { cwd });
     expect(engine.filesystem.allowWrite).toEqual([resolve(cwd)]);
     expect(engine.filesystem.denyRead).toContain(resolve(homedir(), '.ssh'));
+    // Every common place that holds a credential is closed by default.
+    for (const place of ['.aws', '.azure', '.config/gh', '.kube', '.docker/config.json', '.git-credentials']) {
+      expect(engine.filesystem.denyRead).toContain(resolve(homedir(), place));
+    }
     // Nothing may reach a host that is not listed.
     expect(engine.network.strictAllowlist).toBe(false);
     expect(engine.network.allowedDomains).toContain('api.anthropic.com');
@@ -84,5 +88,24 @@ describe('cordon policy', () => {
     const text = describePolicy(parsePolicy({ network: { allow: ['api.github.com'] } }));
     expect(text).toContain('api.github.com');
     expect(text).toContain('cordon');
+  });
+});
+
+describe('credential stores stay closed', () => {
+  it('resolves the defaults against the real home folder, even when HOME points elsewhere', () => {
+    const realHome = realpathSync(userInfo().homedir);
+    // Windows may hand back a shortened spelling of the same folder.
+    const other = realpathSync(mkdtempSync(join(tmpdir(), 'cordon-home-')));
+    const saved = process.env.HOME;
+    process.env.HOME = other;
+    let engine: ReturnType<typeof compilePolicy>;
+    try {
+      engine = compilePolicy(parsePolicy({}), { cwd });
+    } finally {
+      if (saved === undefined) delete process.env.HOME;
+      else process.env.HOME = saved;
+    }
+    expect(engine.filesystem.denyRead).toContain(join(realHome, '.ssh'));
+    expect(engine.filesystem.denyRead).toContain(join(other, '.ssh'));
   });
 });

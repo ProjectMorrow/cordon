@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { join, sep } from 'node:path';
 import { isAbsolute, resolve } from 'node:path';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
@@ -73,8 +73,27 @@ export const PolicySchema = z.object({
 
 export type Policy = z.infer<typeof PolicySchema>;
 
-/** Folders no agent should read unless a person says otherwise. */
-export const DEFAULT_DENY_READ = ['~/.ssh', '~/.gnupg', '~/.netrc'];
+/**
+ * Places where tools keep credentials. No agent reads these unless a person
+ * removes the entry from the policy's own list or adds it back on purpose.
+ */
+export const DEFAULT_DENY_READ = [
+  '~/.ssh',
+  '~/.gnupg',
+  '~/.netrc',
+  '~/.aws',
+  '~/.azure',
+  '~/.gcp',
+  '~/.config/gcloud',
+  '~/.config/gh',
+  '~/.local/share/gh',
+  '~/.kube',
+  '~/.docker/config.json',
+  '~/.git-credentials',
+  '~/.npmrc',
+  '~/.pypirc',
+  '~/.password-store',
+];
 
 /** Hosts the agent itself needs to work. These carry no agent credentials. */
 const ALWAYS_ALLOWED_HOSTS = ['api.anthropic.com'];
@@ -200,12 +219,21 @@ export function agentStateDirs(command: string[]): string[] {
 }
 
 /** Expand `~` and resolve a path against the project folder. */
-export function expandPath(path: string, cwd: string): string {
-  if (path === '~') return homedir();
+export function expandPath(path: string, cwd: string, home: string = homedir()): string {
+  if (path === '~') return home;
   let result = path;
-  if (path.startsWith('~/')) result = resolve(homedir(), path.slice(2));
+  if (path.startsWith('~/')) result = resolve(home, path.slice(2));
   if (!isAbsolute(result)) result = resolve(cwd, result);
   return result;
+}
+
+/** The home folder from the system's user record, which does not follow the HOME variable. */
+function realHome(): string {
+  try {
+    return userInfo().homedir;
+  } catch {
+    return homedir();
+  }
 }
 
 export function parsePolicy(raw: unknown): Policy {
@@ -243,9 +271,16 @@ export function compilePolicy(
 
   return {
     filesystem: {
-      denyRead: [...DEFAULT_DENY_READ, ...policy.files.denyRead].map(path =>
-        expandPath(path, cwd)
-      ),
+      // The defaults are resolved twice: against the home folder of this process
+    // and against the account's real home folder, so a changed HOME variable
+    // cannot move a credential store out of reach of the rule.
+    denyRead: [
+      ...new Set([
+        ...DEFAULT_DENY_READ.map(path => expandPath(path, cwd)),
+        ...DEFAULT_DENY_READ.map(path => expandPath(path, cwd, realHome())),
+        ...policy.files.denyRead.map(path => expandPath(path, cwd)),
+      ]),
+    ],
       allowWrite: writeRoots.map(path => expandPath(path, cwd)),
       denyWrite: agent ? (AGENT_PROTECTED_SETTINGS[agent] ?? []).map(path => expandPath(path, cwd)) : [],
     },
