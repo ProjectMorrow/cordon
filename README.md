@@ -72,6 +72,7 @@ line per refused action, and the exit record.
 ```bash
 cordon sessions      # recent sessions, one line each
 cordon show          # the latest exit record: commits, messages, refused actions
+cordon snapshot     # one report of a session, ready to paste into a pull request
 ```
 
 ### What works today

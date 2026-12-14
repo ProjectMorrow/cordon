@@ -1,6 +1,6 @@
 # How cordon works
 
-**Written 15 December 2026.** This describes the whole system in one place:
+**Revised 16 December 2026.** This describes the whole system in one place:
 what a session looks like, how it is secured, what is written down, and which
 parts exist today.
 
@@ -114,17 +114,21 @@ after `?`, and the request headers. Both can carry secrets.
 
 **Question: after a session, can I ask cordon what happened?**
 
-Today the answer is in several pieces:
+Yes. `cordon snapshot` prints one report of the latest session, or of a session
+folder you name. It is plain text, so it can be pasted into a pull request:
 
-- `cordon show` prints the exit record: the project, the agent, the commits,
-  your messages, and the first refused actions.
-- `cordon sessions` lists recent sessions.
-- The session folder holds `traffic-log.jsonl`, `block-log.jsonl`, the requests,
-  and the exit record.
+- what was asked: your own messages;
+- the commits made;
+- every host contacted, with the number of requests and how many were refused;
+- the requests for hosts outside the policy, and how each was decided;
+- the refused actions;
+- how many exit records were written before pushes.
 
-**Not yet:** one `cordon snapshot` command that brings these together into a
-single report of a session: what you asked, what the agent did, what left, and
-what was refused.
+**Done.** Nothing in the report comes from the agent's own account of itself:
+cordon assembles it from what it recorded.
+
+**Not yet:** the report does not say what the agent did with its own tools, or
+which files it edited, because cordon does not record those yet.
 
 ## 6. Giving the record to GitHub
 
@@ -164,9 +168,44 @@ and a way to share one policy across several projects.
 | Credentials for every connection the agent uses | Not started |
 | One-time tokens | Not started |
 | Approvals for folders, tools and single actions | Not started |
-| One session snapshot | Not started |
+| One session snapshot | Working (`cordon snapshot`) |
 | Record sent to GitHub with a pull request | Not started |
 | Windows inside the boundary | Not tried |
+
+## 8. Planned: every connection through cordon
+
+**Not yet.** The aim is that the agent never holds a credential of any kind.
+
+| Kind of connection | Today | Planned |
+| --- | --- | --- |
+| A secret named in the policy | Placeholder inside, real value added by cordon | Unchanged |
+| A tool server the agent connects to, such as an MCP server | Configured in the agent, with its own stored credential | Named in the policy. cordon holds the credential and gives the agent a placeholder |
+| A one-time token | None | Issued by cordon for one use, for a set time, or for one named purpose |
+| A database or other service | Not handled | Same as a tool server |
+
+## 9. Planned: approvals for more than hosts
+
+**Not yet.** A request would wait for a person when the agent:
+
+- reaches a host outside the policy, which works today;
+- wants to write to a folder outside the policy;
+- wants to use a tool the policy marks as needing approval;
+- is about to send something out, such as a push or an upload.
+
+An approval applies to the exact action shown. Approving one action does not
+carry over to a changed one.
+
+## 10. Planned: skills and add-ons are checked before use
+
+**Not yet.** Skills, plugins and other add-ons that arrive for the agent would
+pass through cordon first. cordon would:
+
+1. List what the add-on contains, file by file.
+2. Show what it asks to do and which hosts and tools it names.
+3. Remove hidden text, such as instructions formatted to be invisible or placed
+   where a person would not read them.
+4. Flag content that tries to change the agent's instructions, and refuse it.
+5. Keep a copy of the checked version, so a later run uses the same one.
 
 ## Open questions
 
