@@ -27,6 +27,11 @@ describe('reads are limited to the project by default', () => {
     expect(engine.filesystem.allowRead).toContain(homedir());
   });
 
+  it('keeps cordon\'s own engine readable, wherever cordon is installed', () => {
+    const roots = projectReadRoots(parsePolicy({}), { cwd, command: [], home: homedir() });
+    expect(roots.some(root => root.endsWith(join('@anthropic-ai', 'sandbox-runtime')))).toBe(true);
+  });
+
   it('re-opens the agent state folder and the files the agent reads to start', () => {
     const engine = compilePolicy(parsePolicy({}), { cwd, command: ['claude'] });
     expect(engine.filesystem.allowRead).toContain(join(homedir(), '.claude'));
@@ -82,7 +87,7 @@ describe('the agent program stays readable when it lives in the home folder', ()
 describe('the policy guards itself', () => {
   it('never lets the agent write the policy file, the project policy or ~/.cordon', () => {
     const engine = compilePolicy(parsePolicy({}), { cwd, policyFile: '/elsewhere/strict.json' });
-    expect(engine.filesystem.denyWrite).toContain('/elsewhere/strict.json');
+    expect(engine.filesystem.denyWrite).toContain(resolve('/elsewhere/strict.json'));
     expect(engine.filesystem.denyWrite).toContain(resolve(cwd, 'cordon.json'));
     expect(engine.filesystem.denyWrite).toContain(join(homedir(), '.cordon'));
     expect(engine.filesystem.denyWrite).toContain(join(userInfo().homedir, '.cordon'));

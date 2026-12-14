@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { delimiter, join, sep } from 'node:path';
+import { delimiter, dirname, join, sep } from 'node:path';
+import { createRequire } from 'node:module';
 import { isAbsolute, resolve } from 'node:path';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
 import { z } from 'zod';
@@ -196,6 +197,31 @@ export function commandInstallRoot(command: string[], home: string, path = proce
     return null;
   }
   return null;
+}
+
+/**
+ * cordon's own engine and the Node runtime running it. The engine starts
+ * helper programs from its install folder inside the boundary (on Linux, the
+ * seccomp filter), so when cordon is installed in the home folder (nvm, a
+ * user-level npm prefix, a clone) these must stay readable or nothing starts.
+ */
+export function engineDirs(): string[] {
+  const dirs: string[] = [];
+  try {
+    const main = realpathSync(createRequire(import.meta.url).resolve('@anthropic-ai/sandbox-runtime'));
+    const marker = join('@anthropic-ai', 'sandbox-runtime');
+    const at = main.lastIndexOf(marker);
+    if (at >= 0) dirs.push(main.slice(0, at + marker.length));
+  } catch {
+    /* engine not resolvable: compilePolicy is being used without it */
+  }
+  try {
+    // <prefix>/bin/node -> <prefix>, e.g. ~/.nvm/versions/node/v22.12.0
+    dirs.push(dirname(dirname(realpathSync(process.execPath))));
+  } catch {
+    /* no runtime path */
+  }
+  return dirs;
 }
 
 /**
@@ -399,6 +425,7 @@ export function projectReadRoots(
       ...(agent ? (AGENT_READ_FILES[agent] ?? []).map(path => expandPath(path, cwd, home)) : []),
       ...toolchains,
       ...(install ? [install] : []),
+      ...engineDirs(),
       ...policy.files.read.map(path => expandPath(path, cwd, home)),
     ]),
   ];
