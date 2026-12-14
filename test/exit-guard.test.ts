@@ -241,3 +241,44 @@ describe('connections held by cordon', () => {
     expect(own.action).toBe('deny');
   });
 });
+
+describe('approval before a push', () => {
+  const body = `001e${'a'.repeat(40)} ${'b'.repeat(40)} refs/heads/main\u0000\n0000`;
+
+  it('refuses the push when the person does not allow it, and records nothing', async () => {
+    let recorded = 0;
+    const guard = makeExitGuard({
+      hosts: ['github.com'],
+      record: async () => {
+        recorded += 1;
+        return null;
+      },
+      log: () => undefined,
+      approvePush: async () => ({ allowed: false, reason: 'A person denied the push.' }),
+    });
+    const decision = await guard(
+      new Request('https://github.com/acme/app.git/git-receive-pack', { method: 'POST', body })
+    );
+    expect(decision.action).toBe('deny');
+    expect(decision.reason).toContain('A person denied the push.');
+    expect(recorded).toBe(0);
+  });
+
+  it('lets the push through once the person allows it', async () => {
+    let recorded = 0;
+    const guard = makeExitGuard({
+      hosts: ['github.com'],
+      record: async () => {
+        recorded += 1;
+        return null;
+      },
+      log: () => undefined,
+      approvePush: async () => ({ allowed: true, reason: 'approved' }),
+    });
+    const decision = await guard(
+      new Request('https://github.com/acme/app.git/git-receive-pack', { method: 'POST', body })
+    );
+    expect(decision.action).toBe('allow');
+    expect(recorded).toBe(1);
+  });
+});

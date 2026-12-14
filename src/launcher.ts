@@ -134,6 +134,21 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
       return process.env[matching[0].env] || undefined;
     },
   };
+  if (policy.approvals.require.includes('push')) {
+    guardOptions.approvePush = async () => {
+      const request = requests.create({
+        kind: 'push',
+        target: 'git push',
+        reason: 'The policy says every push waits for a person.',
+      });
+      process.stderr.write(
+        `\n[cordon] The agent wants to push.\n` +
+          `          Allow it: cordon approve ${request.id}\n` +
+          `          Refuse it: cordon deny ${request.id}\n\n`
+      );
+      return requests.waitFor(request.id, policy.approvals.timeoutSeconds);
+    };
+  }
   const runToken = randomUUID().replace(/-/g, '');
   guardOptions.connections = connectionRules(policy.connections);
   guardOptions.runToken = runToken;

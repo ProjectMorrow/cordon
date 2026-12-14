@@ -82,6 +82,8 @@ export interface ExitGuardOptions {
   connections?: Map<string, ConnectionRule[]>;
   /** The token for this run, which the agent presents in place of a credential. */
   runToken?: string;
+  /** Asks a person before a push is sent. Absent means no approval is needed. */
+  approvePush?: () => Promise<{ allowed: boolean; reason: string }>;
 }
 
 /**
@@ -141,6 +143,12 @@ export function makeExitGuard(options: ExitGuardOptions) {
     if (!isPush || !recorded.has(host)) return restore ?? { action: 'allow' };
 
     const shas = extractPushedShas(await readHead(request));
+    if (options.approvePush) {
+      const answer = await options.approvePush();
+      if (!answer.allowed) {
+        return { action: 'deny', status: 403, reason: `cordon: the push was not approved. ${answer.reason}` };
+      }
+    }
     let record: ExitRecord | null = null;
     try {
       record = await options.record(shas);
