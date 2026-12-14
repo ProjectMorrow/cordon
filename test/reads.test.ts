@@ -93,4 +93,9 @@ describe('the policy guards itself', () => {
     expect(engine.filesystem.allowWrite).toContain(resolve(cwd));
     expect(engine.filesystem.denyWrite).toContain(resolve(cwd, 'cordon.json'));
   });
+
+  it('protects the project tool-server list, whose hosts are allowed without asking', () => {
+    const engine = compilePolicy(parsePolicy({}), { cwd, command: ['claude'] });
+    expect(engine.filesystem.denyWrite).toContain(resolve(cwd, '.mcp.json'));
+  });
 });

@@ -134,6 +134,9 @@ export const AGENT_PROTECTED_SETTINGS: Record<string, string[]> = {
     '~/.claude/plugins/**',
     '.claude/settings*.json',
     '.claude/hooks/**',
+    // Hosts named here are allowed without asking on the next run, so the
+    // agent writing it would be the agent widening its own network access.
+    '.mcp.json',
   ],
 };
 
