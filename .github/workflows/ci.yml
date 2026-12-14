@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-13, ubuntu-22.04, windows-2022]
+        os: [ubuntu-22.04, windows-2022]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,6 +34,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-13, ubuntu-22.04]
+    # macOS runners are scarce and are billed at ten times the rate of others.
+    # A macOS job that never gets a runner must not fail the whole run.
+    continue-on-error: ${{ matrix.os == 'macos-13' }}
     steps:
       - name: Install the Linux sandbox tool
         if: runner.os == 'Linux'
