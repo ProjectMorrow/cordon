@@ -253,8 +253,10 @@ and their licences are listed in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.
 We'd rather you hear it here than find it in production.
 
 - **It is a safety net, not yet a defence against a deliberately malicious program.**
-- Pushes to GitHub get an exit record before they leave. This path has unit
-  tests but hasn't yet been tried with a real push.
+- Pushes to GitHub get an exit record before they leave, and can wait for a
+  person first. Tried with a real push. The note on each commit stays on your
+  machine unless you also push `refs/notes/cordon`; GitHub's website does not
+  show notes, so someone reading a pull request does not see the record yet.
 - Agents other than Claude Code: the record lists commits but not your
   messages, because their session files aren't read yet.
 - Hooks and add-ons installed before cordon run outside the boundary.

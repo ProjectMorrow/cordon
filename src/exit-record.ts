@@ -34,6 +34,8 @@ export interface ExitRecord {
 export function writeRecordNote(project: string, record: ExitRecord): void {
   if (!isGitRepo(project)) return;
   for (const commit of record.commits) {
+    // A commit git here does not know cannot take a note.
+    if (!commit.subject && !commit.author) continue;
     // A note points at the commit without changing it.
     git(project, [
       'notes',
@@ -45,6 +47,26 @@ export function writeRecordNote(project: string, record: ExitRecord): void {
       commit.sha,
     ]);
   }
+}
+
+/** What is known about commits by their ids, including ones made before the session. */
+export function commitFactsFor(cwd: string, shas: string[]): CommitFacts[] {
+  const format = '%H%x1f%s%x1f%an';
+  const facts: CommitFacts[] = [];
+  for (const sha of shas) {
+    // One at a time: git refuses the whole call when one id is unknown, and
+    // that must not stop the others being listed.
+    try {
+      const [found = '', subject = '', author = ''] = git(cwd, ['show', '-s', `--format=${format}`, sha])
+        .trim()
+        .split('\x1f');
+      if (found === sha) facts.push({ sha, subject, author });
+    } catch {
+      // Not in this repository: the record lists it by id only.
+      facts.push({ sha, subject: '', author: '' });
+    }
+  }
+  return facts;
 }
 
 export function git(cwd: string, args: string[]): string {

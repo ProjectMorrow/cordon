@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   buildExitRecord,
+  commitFactsFor,
   commitsSince,
   git,
   readUserMessages,
@@ -131,5 +132,19 @@ describe('exit record', () => {
     );
     // The commit itself is untouched.
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(record.commits[0].sha);
+  });
+});
+
+describe('a commit made before the session', () => {
+  it('is known by its id', () => {
+    const dir = gitRepo();
+    const sha = git(dir, ['rev-parse', 'HEAD']);
+    expect(commitFactsFor(dir, [sha])).toEqual([{ sha, subject: 'first', author: 'Test' }]);
+    // An id git does not know is listed by id only.
+    expect(commitFactsFor(dir, [sha, '0'.repeat(40)])).toEqual([
+      { sha, subject: 'first', author: 'Test' },
+      { sha: '0'.repeat(40), subject: '', author: '' },
+    ]);
+    expect(commitFactsFor(dir, [])).toEqual([]);
   });
 });
