@@ -78,6 +78,10 @@ export interface ExitGuardOptions {
   secretForHost?: (host: string) => string | undefined;
   /** Headers that were changed, for the log. */
   onSubstitute?: (host: string) => void;
+  /** Connections cordon holds the credential for, keyed by host. */
+  connections?: Map<string, ConnectionRule[]>;
+  /** The token for this run, which the agent presents in place of a credential. */
+  runToken?: string;
 }
 
 /**
@@ -97,9 +101,40 @@ export function makeExitGuard(options: ExitGuardOptions) {
     return { action: 'allow', removeHeaders: ['authorization'], setHeaders: [['Authorization', restored]] };
   };
 
+  const rules = options.connections ?? new Map<string, ConnectionRule[]>();
+  const runToken = options.runToken ?? '';
+
   return async (request: Request): Promise<RequestDecision> => {
     const url = new URL(request.url);
     const host = url.hostname.toLowerCase();
+
+    const matching = (rules.get(host) ?? []).filter(
+      rule => url.pathname === rule.pathPrefix || url.pathname.startsWith(`${rule.pathPrefix}/`) || rule.pathPrefix === ''
+    );
+    if (matching.length > 0) {
+      const rule = matching[0];
+      const presented = rule.auth === 'bearer'
+        ? request.headers.get('authorization')
+        : request.headers.get(rule.headerName);
+      const decision = decideBinding({
+        rule,
+        path: url.pathname.slice(rule.pathPrefix.length) || '/',
+        authorization: request.headers.get('authorization'),
+        customHeader: rule.auth === 'header' ? presented : null,
+        runToken,
+        realSecret: secretForHost(host),
+      });
+      if (decision === null) return { action: 'allow' };
+      if (decision.action === 'deny') return { action: 'deny', status: decision.status ?? 403, reason: decision.reason };
+      options.onSubstitute?.(host);
+      const headerName = decision.header[0];
+      return {
+        action: 'allow',
+        removeHeaders: [headerName],
+        setHeaders: [decision.header],
+      };
+    }
+
     const restore = restoreHeader(request, host);
     const isPush =
       request.method.toUpperCase() === 'POST' && url.pathname.endsWith('/git-receive-pack');
@@ -197,4 +232,78 @@ export function withTrafficLog(
 /** A short stable id for a record, from what it covers. */
 export function recordIdFor(session: string, commits: string[]): string {
   return createHash('sha256').update(`${session}:${commits.join(',')}`).digest('hex').slice(0, 16);
+}
+
+/** A connection as the guard needs it. */
+export interface ConnectionRule {
+  name: string;
+  host: string;
+  /** The path prefix every request to this connection must have. */
+  pathPrefix: string;
+  auth: 'bearer' | 'header';
+  headerName: string;
+  allowedPaths: string[];
+}
+
+/** Turn the policy's connections into rules, keyed by host. */
+export function connectionRules(
+  connections: Record<string, { baseUrl: string; auth?: 'bearer' | 'header'; headerName?: string; allowedPaths?: string[] }>
+): Map<string, ConnectionRule[]> {
+  const rules = new Map<string, ConnectionRule[]>();
+  for (const [name, connection] of Object.entries(connections)) {
+    let url: URL;
+    try {
+      url = new URL(connection.baseUrl);
+    } catch {
+      continue;
+    }
+    const rule: ConnectionRule = {
+      name,
+      host: url.hostname.toLowerCase(),
+      pathPrefix: url.pathname.replace(/\/$/, ''),
+      auth: connection.auth ?? 'bearer',
+      headerName: connection.headerName ?? 'X-Api-Key',
+      allowedPaths: connection.allowedPaths ?? [],
+    };
+    rules.set(rule.host, [...(rules.get(rule.host) ?? []), rule]);
+  }
+  return rules;
+}
+
+export type BindingDecision =
+  | { action: 'allow'; name: string; header: [string, string] }
+  | { action: 'deny'; reason: string; status?: number }
+  | null;
+
+/**
+ * Decide what to do with a request to a connection cordon holds the
+ * credential for. The agent must present the token for this run in place of
+ * the credential, or send no credential at all. A request that carries some
+ * other credential is refused, because it did not come through cordon.
+ */
+export function decideBinding(input: {
+  rule: ConnectionRule;
+  path: string;
+  authorization: string | null;
+  customHeader: string | null;
+  runToken: string;
+  realSecret: string | undefined;
+}): BindingDecision {
+  const { rule } = input;
+  const presented = rule.auth === 'bearer' ? input.authorization : input.customHeader;
+  const expected = rule.auth === 'bearer' ? `Bearer ${input.runToken}` : input.runToken;
+  if (presented !== null && presented !== '' && presented !== expected) {
+    return {
+      action: 'deny',
+      reason: `cordon: connection "${rule.name}" must be called with the token for this run, not with a credential of your own.`,
+    };
+  }
+  if (rule.allowedPaths.length > 0 && !rule.allowedPaths.some(prefix => input.path.startsWith(prefix))) {
+    return { action: 'deny', reason: `cordon: connection "${rule.name}" may not be used for ${input.path}.` };
+  }
+  if (!input.realSecret) {
+    return { action: 'deny', reason: `cordon: connection "${rule.name}" has no credential set on the host.` };
+  }
+  const value = rule.auth === 'bearer' ? `Bearer ${input.realSecret}` : input.realSecret;
+  return { action: 'allow', name: rule.name, header: [rule.auth === 'bearer' ? 'Authorization' : rule.headerName, value] };
 }
