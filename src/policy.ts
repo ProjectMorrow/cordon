@@ -112,6 +112,9 @@ export type Policy = z.infer<typeof PolicySchema>;
  * removes the entry from the policy's own list or adds it back on purpose.
  */
 export const DEFAULT_DENY_READ = [
+  // Environment files in the project: the usual place for keys.
+  '**/.env',
+  '**/.env.*',
   '~/.ssh',
   '~/.gnupg',
   '~/.netrc',
