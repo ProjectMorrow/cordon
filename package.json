@@ -7,7 +7,7 @@
   "author": "ProjectMorrow",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ProjectMorrow/cordon"
+    "url": "git+https://github.com/ProjectMorrow/cordon.git"
   },
   "homepage": "https://github.com/ProjectMorrow/cordon#readme",
   "bugs": "https://github.com/ProjectMorrow/cordon/issues",
