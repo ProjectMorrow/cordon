@@ -86,9 +86,12 @@ A host you approve is remembered for later sessions, and cordon says so. Hosts
 from the connections already set up in the agent are allowed without asking.
 **Done**
 
-**Not yet:** asking for more than a host. Approval for a folder, a tool or a
-single action is not built. Today a folder can only be added by editing the
-policy and starting again.
+**Done for pushes:** with `"require": ["push"]` under `approvals`, every push to
+a recorded git host waits until a person allows or refuses it, in the same way
+as a new host.
+
+**Not yet:** approval for a folder, a tool, or an action other than a push.
+Today a folder can only be added by editing the policy and starting again.
 
 ## 4. What cordon writes down
 

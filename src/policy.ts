@@ -96,6 +96,11 @@ export const PolicySchema = z.object({
     .object({
       /** How long a request waits for a person before it is refused. */
       timeoutSeconds: z.number().int().positive().default(300),
+      /**
+       * Actions that wait for a person every time. Today only `push`: a push
+       * to a recorded git host is sent only after it is approved.
+       */
+      require: z.array(z.enum(['push'])).default([]),
     })
     .default({}),
 });
