@@ -100,7 +100,7 @@ already look, such as Hacker News, Reddit, newsletters, and "awesome" lists.
 | 5 | Announcement drafts for Hacker News, Reddit and X | `docs/announcements/` | Drafted, not posted |
 | 6 | Small tasks open for newcomers | facet-ui | To do |
 | 7 | A short recording of cordon in use: a host asks for approval, it is approved, the record is shown | cordon | Done (`docs/demo/`) |
-| 8 | Add cordon to "awesome" lists for AI coding agents and agent security | elsewhere | To do |
+| 8 | Add cordon to "awesome" lists for AI coding agents and agent security | elsewhere | Two pull requests are open, on awesome-llm-security and awesome-ai-security-tools. awesome-claude-code accepts entries only from a person through its web form and only for projects at least 14 days old or with 100 stars |
 | 9 | Ask for feedback from people who use coding agents daily | elsewhere | To do |
 | 10 | Offer help in existing public discussions about sandboxing agents | elsewhere | To do |
 
