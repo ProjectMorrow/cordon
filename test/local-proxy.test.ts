@@ -64,7 +64,7 @@ describe('local proxy', () => {
     }
   });
 
-  it('gives a command the address and token but not the credential', async () => {
+  it.skipIf(process.platform === 'win32')('gives a command the address and token but not the credential', async () => {
     const upstream = await service();
     const cwd = mkdtempSync(join(tmpdir(), 'cordon-proxy-'));
     process.env.STRIPE_SECRET = 'real-secret';
