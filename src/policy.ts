@@ -57,6 +57,28 @@ export const PolicySchema = z.object({
       })
     )
     .default({}),
+  /**
+   * Named connections whose credentials cordon holds. The agent calls the
+   * service through cordon and presents the token for this run in place of a
+   * key. cordon adds the real credential only for requests to the address.
+   */
+  connections: z
+    .record(
+      z.string(),
+      z.object({
+        /** The address of the service. */
+        baseUrl: z.string().url(),
+        /** How the credential is sent. */
+        auth: z.enum(['bearer', 'header']).default('bearer'),
+        /** The header name when `auth` is `header`. */
+        headerName: z.string().optional(),
+        /** The name of a variable on the host that holds the credential. */
+        secret: z.string().min(1),
+        /** Paths the connection may be used for. Empty means any path. */
+        allowedPaths: z.array(z.string()).default([]),
+      })
+    )
+    .default({}),
   exits: z
     .object({
       /** Git hosts whose pushes are recorded before they are let through. */

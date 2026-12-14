@@ -7,6 +7,9 @@ import {
   restoreBasicAuth,
   TrafficLog,
   withTrafficLog,
+  connectionRules,
+  decideBinding,
+  type ConnectionRule,
 } from '../src/exit-guard.js';
 import type { IncomingHttpHeaders } from 'node:http';
 import { mkdtempSync, readFileSync } from 'node:fs';
@@ -159,5 +162,82 @@ describe('traffic log', () => {
     // The query, which can hold a secret, is not written.
     expect(JSON.stringify(lines)).not.toContain('secret');
     expect(lines[1]).toMatchObject({ host: 'blocked.test', refused: 'not allowed by cordon' });
+  });
+});
+
+describe('connections held by cordon', () => {
+  const rule: ConnectionRule = {
+    name: 'github',
+    host: 'api.github.com',
+    pathPrefix: '',
+    auth: 'bearer',
+    headerName: 'X-Api-Key',
+    allowedPaths: [],
+  };
+
+  it('adds the real credential when the agent presents the token for the run', () => {
+    const decision = decideBinding({
+      rule,
+      path: '/user',
+      authorization: 'Bearer runtoken',
+      customHeader: null,
+      runToken: 'runtoken',
+      realSecret: 'real-secret',
+    });
+    expect(decision).toEqual({
+      action: 'allow',
+      name: 'github',
+      header: ['Authorization', 'Bearer real-secret'],
+    });
+  });
+
+  it('refuses a credential the agent brought itself', () => {
+    const decision = decideBinding({
+      rule,
+      path: '/user',
+      authorization: 'Bearer stolen',
+      customHeader: null,
+      runToken: 'runtoken',
+      realSecret: 'real-secret',
+    });
+    expect(decision?.action).toBe('deny');
+  });
+
+  it('refuses a path outside the allowed ones, and a missing credential', () => {
+    const limited = { ...rule, allowedPaths: ['/user'] };
+    expect(
+      decideBinding({ rule: limited, path: '/repos', authorization: null, customHeader: null, runToken: 't', realSecret: 's' })?.action
+    ).toBe('deny');
+    expect(
+      decideBinding({ rule, path: '/user', authorization: null, customHeader: null, runToken: 't', realSecret: undefined })
+    ).toMatchObject({ action: 'deny', reason: expect.stringContaining('no credential set') });
+  });
+
+  it('builds one rule per host from the policy', () => {
+    const rules = connectionRules({
+      github: { baseUrl: 'https://api.github.com/api/v4/' },
+      githubKeys: { baseUrl: 'https://api.github.com/keys', auth: 'header', headerName: 'X-Key' },
+    });
+    expect(rules.get('api.github.com')?.map(rule => rule.pathPrefix)).toEqual(['/api/v4', '/keys']);
+  });
+
+  it('is applied to real requests by the guard', async () => {
+    const guard = makeExitGuard({
+      hosts: [],
+      record: async () => null,
+      log: () => undefined,
+      connections: connectionRules({ github: { baseUrl: 'https://api.github.com' } }),
+      runToken: 'runtoken',
+      secretForHost: () => 'real-secret',
+    });
+    const ok = await guard(
+      new Request('https://api.github.com/user', { headers: { authorization: 'Bearer runtoken' } })
+    );
+    expect(ok.action).toBe('allow');
+    expect(ok.setHeaders).toEqual([['Authorization', 'Bearer real-secret']]);
+    const own = await guard(
+      new Request('https://api.github.com/user', { headers: { authorization: 'Bearer own-key' } })
+    );
+    expect(own.action).toBe('deny');
   });
 });
