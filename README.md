@@ -7,6 +7,8 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
 [![Status](https://img.shields.io/badge/status-early%20prototype-orange.svg)](#status)
 [![Website](https://img.shields.io/badge/website-projectmorrow.github.io%2Fcordon-7dd3a8.svg)](https://projectmorrow.github.io/cordon/)
+[![npm](https://img.shields.io/npm/v/@projectmorrow/cordon?label=npm)](https://www.npmjs.com/package/@projectmorrow/cordon)
+[![CI](https://github.com/ProjectMorrow/cordon/actions/workflows/ci.yml/badge.svg)](https://github.com/ProjectMorrow/cordon/actions/workflows/ci.yml)
 
 </div>
 
@@ -275,6 +277,10 @@ The full survey, with sources and the limits of what was checked, is in
 5. **Exit records.** Attach records to commits.
 
 ## Contributing
+
+Small tasks suitable for a first contribution are listed under
+[issues labelled "good first issue"](https://github.com/ProjectMorrow/cordon/issues?q=is%3Aopen+label%3A%22good+first+issue%22).
+Questions and ideas go in [Discussions](https://github.com/ProjectMorrow/cordon/discussions).
 
 Work happens on the `dev` branch. The `main` and `dev` branches are protected, so
 changes arrive through pull requests. See [`CONTRIBUTING.md`](./CONTRIBUTING.md).
