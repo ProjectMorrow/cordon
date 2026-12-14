@@ -76,6 +76,10 @@ usually live:
 `~/.local/share/gh` · `~/.npmrc` · `~/.pypirc` · `~/.gnupg` · `~/.netrc` ·
 `~/.password-store`
 
+Every `.env` and `.env.*` file is closed to the agent too. To use yours, run
+`cordon env names` to see the variables by name, or `cordon env run -- <command>`
+to start a program with them loaded.
+
 Add your own with `files.denyRead`. Writes are limited to the project folder,
 or the folders you list in `files.write`. The agent's own settings, hooks and
 add-ons are read-only too, so it can't start a program the boundary never sees.
@@ -91,6 +95,15 @@ agent sees a placeholder. The real value is added on your machine, only to
 requests for the hosts you named. A leaked environment, log or prompt leaks
 nothing.
 
+For a service you name under `connections`, the agent holds no placeholder
+either. It gets one token for the run, in `CORDON_TOKEN`, and sends that in
+place of the credential. cordon adds the real value on the way out, and refuses
+a request that carries a key of the agent's own.
+
+A tool that insists on reading its own key file or variable can be started with
+`cordon proxy <connection> -- <command>`. It is given a local address and the
+token instead, and cordon adds the credential as each request passes through.
+
 ### Asks before new hosts
 
 <p align="center">
@@ -100,6 +113,9 @@ nothing.
 A host that isn't listed pauses until a person decides. No answer in five
 minutes means no. Hosts in `network.deny` are refused even if someone approves.
 Approved hosts are remembered, so you're asked once.
+
+With `"require": ["push"]` under `approvals`, every push waits for a person in
+the same way.
 
 ### Every exit explained
 
@@ -152,14 +168,15 @@ belong to no agent's vendor.
   "files": { "write": ["./src", "./test"], "denyRead": ["~/work/clients"] },
   "network": { "allow": ["api.github.com", "registry.npmjs.org"], "deny": ["pastebin.com"], "unlisted": "ask" },
   "secrets": { "GITHUB_TOKEN": { "env": "GITHUB_TOKEN", "injectTo": ["api.github.com"] } },
-  "approvals": { "timeoutSeconds": 300 }
+  "connections": { "github": { "baseUrl": "https://api.github.com", "secret": "GITHUB_TOKEN" } },
+  "approvals": { "timeoutSeconds": 300, "require": ["push"] }
 }
 ```
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `files.write` | `[]` | Folders the agent may write to. Empty means only the project folder. |
-| `files.denyRead` | `[]` | Extra folders the agent may never read, on top of the 15 locked by default. |
+| `files.denyRead` | `[]` | Extra folders the agent may never read, on top of the credential stores locked by default. |
 | `network.allow` | `[]` | Hosts the agent may reach without asking. |
 | `network.deny` | `[]` | Hosts that are always refused, even if a person approves. |
 | `network.unlisted` | `"ask"` | `ask` pauses an unknown host until a person decides; `deny` refuses it at once. |
@@ -170,6 +187,13 @@ belong to no agent's vendor.
 | `secrets.<NAME>.injectTo` | `[]` | The only hosts the real value is ever sent to. |
 | `exits.recordPushesTo` | `["github.com"]` | Git hosts whose pushes get an exit record before they are let through. |
 | `approvals.timeoutSeconds` | `300` | How long a request waits for a person before it is refused. |
+| `approvals.require` | `[]` | Actions that always wait for a person. `push`: a push is sent only after it is approved. |
+| `connections.<NAME>.baseUrl` | required | The address of a service whose credential cordon holds. |
+| `connections.<NAME>.secret` | required | The variable on the host that holds that credential. |
+| `connections.<NAME>.auth` | `"bearer"` | How the credential is sent: `bearer` or a named header. |
+| `connections.<NAME>.allowedPaths` | `[]` | The only paths the connection may be used for. Empty means any. |
+| `connections.<NAME>.addressVariables` | `[]` | Variables `cordon proxy` sets to the connection's local address. |
+| `connections.<NAME>.tokenVariable` | – | The variable `cordon proxy` sets to the token for the run. |
 
 A [JSON Schema](./schema/cordon.schema.json) gives your editor validation and
 autocomplete. Anything the policy doesn't allow is denied.
@@ -186,6 +210,11 @@ autocomplete. Anything the policy doesn't allow is denied.
 | `cordon approve <id>` / `cordon deny <id>` | Decides one request. `--all` decides every pending one. |
 | `cordon sessions` | Lists recent sessions, one line each. |
 | `cordon show [session]` | Shows an exit record: commits, your messages, refused actions. |
+| `cordon connections [session]` | What each connection was used for: requests sent, refused, paths. |
+| `cordon snapshot [session]` | One page on a session: what was asked, what happened. |
+| `cordon proxy <connection> -- <command>` | Runs a tool against a connection through a local address. It gets a token, never the credential. |
+| `cordon env names` | Lists the variables in the project's `.env` by name only. |
+| `cordon env run -- <command>` | Runs a program with the project's `.env` loaded. For you, not for an agent. |
 
 When a session starts, cordon also tells the agent its limits in plain words,
 so it can explain a refusal instead of retrying blindly.
@@ -194,7 +223,7 @@ so it can explain a refusal instead of retrying blindly.
 
 | | |
 | --- | --- |
-| ✅ | 15 credential locations locked by default; writes only where the policy says |
+| ✅ | Credential stores and `.env` files locked by default; writes only where the policy says |
 | ✅ | Only listed hosts reachable; others wait for a person, or are refused |
 | ✅ | Secrets stay on the host; the agent sees a placeholder |
 | ✅ | Limits apply to the agent and everything it starts |
@@ -202,6 +231,8 @@ so it can explain a refusal instead of retrying blindly.
 | ✅ | The agent can't change its own settings, hooks or add-ons |
 | ✅ | Exit records with commits and your messages (Claude Code) |
 | ✅ | Hosts from the agent's existing connections allowed; approvals remembered |
+| ✅ | Connections named in the policy: the agent holds a token, never the credential |
+| ✅ | `.env` files closed to the agent; `cordon proxy` for tools that want their own key |
 
 <p align="center">
   <img src="docs/img/stack.svg" alt="The cordon stack: agents, tool gateway (planned), cordon core, records, enforcement engine, host OS." width="100%">
