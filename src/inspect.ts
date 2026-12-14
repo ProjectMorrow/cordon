@@ -62,7 +62,7 @@ export function inspectPolicy(file: string, cwd: string): string[] {
   const missing = [
     ...Object.values(policy.secrets).map(secret => secret.env),
     ...Object.values(policy.connections).map(connection => connection.secret),
-  ].filter(name => !process.env[name]);
+  ].filter((name, index, all) => !process.env[name] && all.indexOf(name) === index);
   for (const name of missing) lines.push(`Not set in this terminal: ${name}`);
   return lines;
 }
