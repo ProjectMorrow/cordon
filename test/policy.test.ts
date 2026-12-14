@@ -93,9 +93,9 @@ describe('cordon policy', () => {
 
 describe('credential stores stay closed', () => {
   it('resolves the defaults against the real home folder, even when HOME points elsewhere', () => {
-    const realHome = realpathSync(userInfo().homedir);
+    const realHome = realpathSync.native(userInfo().homedir);
     // Windows may hand back a shortened spelling of the same folder.
-    const other = realpathSync(mkdtempSync(join(tmpdir(), 'cordon-home-')));
+    const other = realpathSync.native(mkdtempSync(join(tmpdir(), 'cordon-home-')));
     const saved = process.env.HOME;
     process.env.HOME = other;
     let engine: ReturnType<typeof compilePolicy>;
