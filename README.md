@@ -34,15 +34,15 @@ standing between an agent and a mistake is the agent's own "allow?" prompt.
 ## Try it
 
 ```bash
-npm install -g cordon-boundary
+npm install -g @projectmorrow/cordon
 cd your-project
 cordon init             # create cordon.json, then edit it
 cordon check            # show what the policy allows
 cordon run -- claude    # start the agent inside the boundary
 ```
 
-Or run it once without installing: `npx cordon-boundary doctor`. Bun and
-pnpm users can use `bunx cordon-boundary` and `pnpm dlx cordon-boundary`.
+Or run it once without installing: `npx @projectmorrow/cordon doctor`. Bun and
+pnpm users can use `bunx @projectmorrow/cordon` and `pnpm dlx @projectmorrow/cordon`.
 
 A JSON Schema for `cordon.json` is available at
 [`schema/cordon.schema.json`](./schema/cordon.schema.json) for editor validation
