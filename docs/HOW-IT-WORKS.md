@@ -137,11 +137,14 @@ which files it edited, because cordon does not record those yet.
 
 A short note is added to each commit made in a session, pointing at the exit
 record. A push to GitHub is let through only after cordon has written a record
-for the commits in it. **Done**
+for the commits in it. **Done** Tried with a real push to GitHub: the push
+waited for a person, went through after approval, and its record listed the
+pushed commit, including one made before the session started.
 
 **Not yet:** sending the full record to GitHub, so that someone reading a
 pull request sees what was asked and what happened. The record stays on your
-machine today.
+machine today. The notes are on your machine too, until `git push origin
+refs/notes/cordon` is run; GitHub's website does not show notes.
 
 ## 7. The configuration file
 

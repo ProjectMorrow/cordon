@@ -14,7 +14,7 @@ import {
 } from './policy.js';
 import { RememberedHosts } from './remembered.js';
 import { RequestStore } from './requests.js';
-import { buildExitRecord, isGitRepo, writeRecordNote } from './exit-record.js';
+import { buildExitRecord, commitFactsFor, isGitRepo, writeRecordNote } from './exit-record.js';
 import {
   ConnectionRule,
   ExitLog,
@@ -107,7 +107,14 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
       options.home
     );
     if (onlyCommits && onlyCommits.length > 0) {
-      record.commits = record.commits.filter(commit => onlyCommits.includes(commit.sha));
+      // A record for a push lists what was pushed, including commits made
+      // before the session started.
+      const known = new Set(record.commits.map(commit => commit.sha));
+      const earlier = commitFactsFor(options.cwd, onlyCommits.filter(sha => !known.has(sha)));
+      record.commits = [
+        ...record.commits.filter(commit => onlyCommits.includes(commit.sha)),
+        ...earlier.filter(commit => onlyCommits.includes(commit.sha)),
+      ];
     }
     const folder = join(sessionDir, 'exit-records');
     mkdirSync(folder, { recursive: true, mode: 0o700 });
