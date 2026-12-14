@@ -118,9 +118,11 @@ cordon show          # the latest exit record: commits, messages, refused action
 
 ![cordon in use: set up a policy, run inside the boundary, approve a host, read the record](docs/demo/cordon-demo.gif)
 
-A 21-second demo with sound-free captions: [MP4](docs/demo/cordon-demo.mp4). It
-is drawn from the output of real commands, so it shows exactly what cordon
-prints.
+A 21-second demo: [MP4](docs/demo/cordon-demo.mp4). It is drawn from the
+output of real commands, so it shows exactly what cordon prints.
+
+For the whole system in one place, and what is built or not yet, see
+[How cordon works](./docs/HOW-IT-WORKS.md).
 
 ## Why
 
