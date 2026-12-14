@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -92,19 +92,25 @@ describe('cordon policy', () => {
 });
 
 describe('credential stores stay closed', () => {
-  it('resolves the defaults against the real home folder, even when HOME points elsewhere', () => {
-    const realHome = userInfo().homedir;
+  it('protects the real home folder and whatever folder the environment calls home', () => {
+    // Windows reads the home folder from USERPROFILE; other systems from HOME.
+    const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
     const other = mkdtempSync(join(tmpdir(), 'cordon-home-'));
-    const saved = process.env.HOME;
     process.env.HOME = other;
+    process.env.USERPROFILE = other;
     let engine: ReturnType<typeof compilePolicy>;
+    let envHome: string;
     try {
+      envHome = homedir();
       engine = compilePolicy(parsePolicy({}), { cwd });
     } finally {
-      if (saved === undefined) delete process.env.HOME;
-      else process.env.HOME = saved;
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
     }
-    expect(engine.filesystem.denyRead).toContain(join(realHome, '.ssh'));
-    expect(engine.filesystem.denyRead).toContain(join(other, '.ssh'));
+    const list = engine.filesystem.denyRead.map(path => path.toLowerCase());
+    expect(list).toContain(join(userInfo().homedir, '.ssh').toLowerCase());
+    expect(list).toContain(join(envHome, '.ssh').toLowerCase());
   });
 });
