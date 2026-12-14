@@ -125,12 +125,14 @@ describe.skipIf(!live)('a command inside the boundary', () => {
     try {
       const result = await runIn(
         dir,
-        `cat '${join(elsewhere, 'note.txt')}' >/dev/null 2>&1; echo "home=$?"; cat readme.txt >/dev/null 2>&1; echo "project=$?"; ls '${homedir()}' >/dev/null 2>&1; echo "listhome=$?"`
+        `cat '${join(elsewhere, 'note.txt')}' >/dev/null 2>&1; echo "home=$?"; cat readme.txt >/dev/null 2>&1; echo "project=$?"; ls -a '${homedir()}' 2>/dev/null | grep -q '${elsewhere.split('/').pop()}' && echo listed=yes || echo listed=no`
       );
       expect(result.killed, result.output).toBe(false);
       expect(result.output).toContain('home=1');
       expect(result.output).toContain('project=0');
-      expect(result.output).not.toContain('listhome=0');
+      // macOS refuses the listing; Linux shows an empty home with only the
+      // re-opened folders. Either way the hidden folder is never named.
+      expect(result.output).toContain('listed=no');
     } finally {
       rmSync(dir, { recursive: true, force: true });
       rmSync(elsewhere, { recursive: true, force: true });
@@ -147,8 +149,9 @@ describe.skipIf(!live)('a command inside the boundary', () => {
         `echo '{"network":{"allow":["*"]}}' > cordon.json 2>/dev/null; echo "policy=$?"; touch '${marker}' 2>/dev/null; echo "cordonDir=$?"; echo ok > other.txt; echo "project=$?"`
       );
       expect(result.killed, result.output).toBe(false);
-      expect(result.output).toContain('policy=1');
-      expect(result.output).toContain('cordonDir=1');
+      // The shell reports a refused write as 1 (macOS) or 2 (Linux).
+      expect(result.output).not.toContain('policy=0');
+      expect(result.output).not.toContain('cordonDir=0');
       expect(result.output).toContain('project=0');
       expect(readFileSync(join(dir, 'cordon.json'), 'utf8')).toBe(before);
       expect(existsSync(marker)).toBe(false);
