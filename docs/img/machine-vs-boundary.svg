@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 460" width="1200" height="460" role="img" aria-labelledby="t d">
+  <title id="t">A machine per agent, or a boundary per agent</title>
+  <desc id="d">Left: the common way to keep agents safe is to give each one its own virtual machine, so a million users need a million machines. Right: cordon gives each agent a boundary on a shared host, so agents are contained the way processes are, and scale like normal software.</desc>
+  <defs>
+    <style>
+      .card{fill:#111c33;stroke:#3a4f78;stroke-width:2}
+      .vm{fill:#1a2133;stroke:#3a4f78;stroke-width:2}
+      .t{font:600 20px ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:#eaf1fb}
+      .s{font:15px ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:#9fb0c8}
+      .m{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;fill:#eaf1fb}
+      .cap{font:italic 15px ui-sans-serif,system-ui,sans-serif;fill:#9fb0c8}
+    </style>
+  </defs>
+  <rect width="1200" height="460" fill="#05080f"/>
+
+  <text class="t" x="40" y="50">A machine per agent</text>
+  <text class="s" x="40" y="76">a full OS, disk and boot for every user</text>
+  <g>
+    <rect class="vm" x="40"  y="100" width="160" height="120" rx="8"/><text class="m" x="56" y="128">VM · OS · disk</text><rect class="card" x="56" y="146" width="128" height="56" rx="6"/><text class="m" x="80" y="180">agent</text>
+    <rect class="vm" x="215" y="100" width="160" height="120" rx="8"/><text class="m" x="231" y="128">VM · OS · disk</text><rect class="card" x="231" y="146" width="128" height="56" rx="6"/><text class="m" x="255" y="180">agent</text>
+    <rect class="vm" x="390" y="100" width="160" height="120" rx="8"/><text class="m" x="406" y="128">VM · OS · disk</text><rect class="card" x="406" y="146" width="128" height="56" rx="6"/><text class="m" x="430" y="180">agent</text>
+    <rect class="vm" x="40"  y="236" width="160" height="120" rx="8"/><text class="m" x="56" y="264">VM · OS · disk</text><rect class="card" x="56" y="282" width="128" height="56" rx="6"/><text class="m" x="80" y="316">agent</text>
+    <rect class="vm" x="215" y="236" width="160" height="120" rx="8"/><text class="m" x="231" y="264">VM · OS · disk</text><rect class="card" x="231" y="282" width="128" height="56" rx="6"/><text class="m" x="255" y="316">agent</text>
+    <rect class="vm" x="390" y="236" width="160" height="120" rx="8"/><text class="m" x="406" y="264">VM · OS · disk</text><rect class="card" x="406" y="282" width="128" height="56" rx="6"/><text class="m" x="430" y="316">agent</text>
+  </g>
+  <text class="s" x="40" y="392">1,000,000 users → 1,000,000 machines</text>
+
+  <line x1="600" y1="40" x2="600" y2="420" stroke="#60a5fa" stroke-width="1" stroke-dasharray="4 6"/>
+
+  <text class="t" x="650" y="50">A boundary per agent</text>
+  <text class="s" x="650" y="76">contained like a process, on a shared host</text>
+  <rect class="card" x="650" y="100" width="510" height="256" rx="10"/>
+  <text class="m" x="668" y="128">one host · one cordon</text>
+  <g fill="#0b1730" stroke="#60a5fa" stroke-width="2" stroke-dasharray="7 5">
+    <rect x="668" y="146" width="150" height="90" rx="8"/><rect x="830" y="146" width="150" height="90" rx="8"/><rect x="992" y="146" width="150" height="90" rx="8"/>
+    <rect x="668" y="248" width="150" height="90" rx="8"/><rect x="830" y="248" width="150" height="90" rx="8"/><rect x="992" y="248" width="150" height="90" rx="8"/>
+  </g>
+  <text class="m" x="718" y="196">agent</text><text class="m" x="880" y="196">agent</text><text class="m" x="1042" y="196">agent</text>
+  <text class="m" x="718" y="298">agent</text><text class="m" x="880" y="298">agent</text><text class="m" x="1042" y="298">agent</text>
+  <text class="s" x="650" y="392">each with its own policy, log and secrets</text>
+
+  <text class="cap" x="40" y="440">Fig. 2  The direction: contain agents with a boundary, so they scale like software.</text>
+</svg>
