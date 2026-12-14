@@ -1,302 +1,300 @@
-<div align="center">
+<p align="center">
+  <a href="https://projectmorrow.github.io/cordon/"><img src="docs/img/banner.svg" alt="cordon: a boundary your agent can't change. One policy file. Any agent. Enforced outside the agent. Every exit explained." width="100%"></a>
+</p>
 
-# cordon
+<p align="center">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-3b82f6?style=flat-square" alt="License: Apache 2.0"></a>
+  <a href="https://www.npmjs.com/package/@projectmorrow/cordon"><img src="https://img.shields.io/npm/v/@projectmorrow/cordon?style=flat-square&color=3b82f6&label=npm" alt="npm"></a>
+  <a href="https://github.com/ProjectMorrow/cordon/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ProjectMorrow/cordon/ci.yml?style=flat-square&label=CI" alt="CI"></a>
+  <a href="#what-does-not-work-yet"><img src="https://img.shields.io/badge/status-early%20prototype-ffc94d?style=flat-square" alt="Status: early prototype"></a>
+  <a href="https://github.com/ProjectMorrow/cordon/stargazers"><img src="https://img.shields.io/github/stars/ProjectMorrow/cordon?style=flat-square&color=6aa8ff" alt="GitHub stars"></a>
+</p>
 
-**One policy file. Any agent. Enforced outside the agent. Every exit explained.**
+<p align="center">
+  <b><a href="https://projectmorrow.github.io/cordon/">Website</a></b> ·
+  <a href="#put-a-boundary-around-your-agent">Get started</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#every-setting">Reference</a> ·
+  <a href="#contribute">Contribute</a>
+</p>
 
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
-[![Status](https://img.shields.io/badge/status-early%20prototype-orange.svg)](#status)
-[![Website](https://img.shields.io/badge/website-projectmorrow.github.io%2Fcordon-7dd3a8.svg)](https://projectmorrow.github.io/cordon/)
-[![npm](https://img.shields.io/npm/v/@projectmorrow/cordon?label=npm)](https://www.npmjs.com/package/@projectmorrow/cordon)
-[![CI](https://github.com/ProjectMorrow/cordon/actions/workflows/ci.yml/badge.svg)](https://github.com/ProjectMorrow/cordon/actions/workflows/ci.yml)
-
-</div>
+<p align="center"><sub>Works with the agent you already use: <b>Claude Code</b> · <b>Codex</b> · <b>Gemini CLI</b> · <b>Cursor CLI</b> · <b>any command</b></sub></p>
 
 ---
 
-A coding agent runs with the same access as the person who started it. It can read
-your files, use your credentials and reach the network. Today the only thing
-standing between an agent and a mistake is the agent's own "allow?" prompt.
+An AI agent runs with your access. It can read your files, use your credentials
+and reach the internet. Today the only thing between an agent and a costly
+mistake is the agent's own "allow?" prompt, and the agent can step around it.
 
-`cordon` is a boundary that the agent cannot change.
+**cordon is a boundary the agent cannot change.** One policy file per project
+says what the agent may read, write and reach. The operating system enforces it
+around the agent and everything it starts. Your credentials are locked by
+default, secrets never reach the agent, and everything that leaves is written
+down.
 
-- **One policy file per project** says what the agent may read, write and reach.
-- **Any agent** can be started inside it: Claude Code, Codex, Gemini CLI, Cursor.
-- **Enforcement happens outside the agent**, in the operating system and the
-  launcher. A denied action stays denied even if the agent tries to grant itself
-  permission.
-- **When work leaves the boundary, it carries an explanation.** A commit, a push
-  or an upload has to include what the agent did and which user request it was
-  answering.
+<p align="center">
+  <img src="docs/img/contain.svg" alt="The same agent and the same five commands, without cordon and with cordon. Without: the SSH key is read and .env is uploaded, nothing is recorded. With: both are refused, an unknown host waits for approval, the GitHub token is added by cordon, and all five actions are recorded." width="100%">
+</p>
 
-> **Status: early prototype.** `cordon run` starts a command inside the
-> boundary on macOS and Linux today. It is a safety net against mistakes and
-> damage, not yet a defence against a deliberately malicious program.
+## Put a boundary around your agent
 
-## Try it
+Node 22 or later, on macOS or Linux.
 
 ```bash
 npm install -g @projectmorrow/cordon
 cd your-project
-cordon init             # create cordon.json, then edit it
-cordon check            # show what the policy allows
-cordon run -- claude    # start the agent inside the boundary
+cordon init && cordon run -- claude     # or: codex · gemini · any command
 ```
 
-Or run it once without installing: `npx @projectmorrow/cordon doctor`. Bun and
-pnpm users can use `bunx @projectmorrow/cordon` and `pnpm dlx @projectmorrow/cordon`.
+Not sure your machine can run it? `npx @projectmorrow/cordon doctor`.
 
-A JSON Schema for `cordon.json` is available at
-[`schema/cordon.schema.json`](./schema/cordon.schema.json) for editor validation
-and autocomplete.
-
-To install from the source instead, run `sh scripts/install.sh` in the project
-folder. Node 22 or later is needed either way.
-
-`cordon run -- <any command>` runs anything inside the boundary. Node 22 or
-later is needed to build it.
-
-While it runs, any request for a host the policy does not list pauses and
-prints an id. Decide it from another terminal:
-
-```bash
-cordon requests
-cordon approve <id>
-cordon deny <id>
-```
-
-Everything cordon writes goes to `~/.cordon/sessions/`. Each session folder
-holds the policy that was in force, the requests made, `block-log.jsonl`, one
-line per refused action, and the exit record.
-
-```bash
-cordon sessions      # recent sessions, one line each
-cordon show          # the latest exit record: commits, messages, refused actions
-```
-
-### What works today
-
-- **Exit records.** When the session ends, cordon writes a record of the
-  commits made, the person's own messages (read from Claude Code's session
-  file), and the number of blocked actions. The agent is not asked to explain
-  itself. The record is kept in the session folder and a short note is added to
-  each commit, without changing the commit.
-
-- A policy file controls which folders the agent may write to and which it may
-  never read.
-- Only listed hosts can be reached. Any other host waits for a person, or is
-  refused if the policy says so.
-- Secrets stay on the host. The agent sees a placeholder, and the real value is
-  added only to requests sent to the hosts named in the policy.
-- The limits apply to the agent and to everything it starts.
-- Every request that leaves is written down, with its host, path and the
-  answer it received, in the session's `traffic-log.jsonl`.
-- Hosts from the connections already set up in your agent are allowed without
-  asking. A host you approve is remembered, so it is not asked for again.
-- The agent cannot change its own settings, hooks or add-ons, in its folder or
-  in the project. A changed setting could start a program the boundary never
-  sees.
-
-### What does not work yet
-
-- Pushes: cordon now reads each push to GitHub as it leaves and writes an exit
-  record for the commits in it before letting it through. If no record can be
-  written, the push is refused. This path has unit tests but has not yet been
-  tried with a real push.
-- Agents other than Claude Code: their session files are not read, so the
-  record lists commits but no messages.
-- Add-ons and hooks that are already installed run outside the boundary. New
-  ones cannot be installed from inside it, but existing ones are not covered.
-- On macOS, refused file reads and writes are refused but do not always appear
-  in the block log. Refused network connections do appear.
-- Secrets kept in the agent's own configuration files can be read by the agent,
-  because the agent needs those files to run. Give agents secrets through the
-  policy instead, so they stay on the host.
-- Windows support has not been tested.
-- Some sites fail certificate checks inside the boundary, even when allowed.
-## See it
+When the agent reaches for a host the policy doesn't list, it pauses and prints
+an id. Decide from another terminal with `cordon approve <id>` or
+`cordon deny <id>`. Afterwards, `cordon show` prints what happened.
 
 ![cordon in use: set up a policy, run inside the boundary, approve a host, read the record](docs/demo/cordon-demo.gif)
 
-A 21-second demo with sound-free captions: [MP4](docs/demo/cordon-demo.mp4). It
-is drawn from the output of real commands, so it shows exactly what cordon
-prints.
+<sub>The demo is drawn from the output of real commands. See the full [walkthrough of real runs](docs/WALKTHROUGH.md).</sub>
+
+## How it works
+
+<p align="center">
+  <img src="docs/img/hub.svg" alt="cordon at the centre of files, network, secrets, approvals, logs and exits." width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/img/features.svg" alt="Locked by default, secrets it never sees, asks before new hosts, every exit explained." width="100%">
+</p>
+
+### Locked by default
+
+Before you write a single rule, cordon refuses reads of the places credentials
+usually live:
+
+`~/.ssh` · `~/.aws` · `~/.azure` · `~/.gcp` · `~/.config/gcloud` · `~/.kube` ·
+`~/.docker/config.json` · `~/.git-credentials` · `~/.config/gh` ·
+`~/.local/share/gh` · `~/.npmrc` · `~/.pypirc` · `~/.gnupg` · `~/.netrc` ·
+`~/.password-store`
+
+Add your own with `files.denyRead`. Writes are limited to the project folder,
+or the folders you list in `files.write`. The agent's own settings, hooks and
+add-ons are read-only too, so it can't start a program the boundary never sees.
+
+### Secrets it never sees
+
+<p align="center">
+  <img src="docs/img/secrets.svg" alt="The agent holds a placeholder. The cordon proxy adds the real token only for hosts named in the policy." width="100%">
+</p>
+
+Secrets are named in the policy, never written in it. Inside the boundary the
+agent sees a placeholder. The real value is added on your machine, only to
+requests for the hosts you named. A leaked environment, log or prompt leaks
+nothing.
+
+### Asks before new hosts
+
+<p align="center">
+  <img src="docs/img/approvals.svg" alt="The agent reaches for api.stripe.com, which is not in the policy. The call pauses until a person approves or denies it, and is refused after five minutes." width="100%">
+</p>
+
+A host that isn't listed pauses until a person decides. No answer in five
+minutes means no. Hosts in `network.deny` are refused even if someone approves.
+Approved hosts are remembered, so you're asked once.
+
+### Every exit explained
+
+<p align="center">
+  <img src="docs/img/exit-record.svg" alt="On git push, cordon writes an exit record for the commits before the push is let through." width="100%">
+</p>
+
+Every request that leaves and every refused action is logged. When the agent
+pushes, cordon writes a record of what you asked, the commits, what was refused
+and what you approved, and attaches a short note to each commit. The agent is
+never asked to explain itself; the record is built from what actually happened.
+
+| File in `~/.cordon/sessions/<id>/` | What it holds |
+| --- | --- |
+| `policy.json` | The policy that was in force |
+| `traffic-log.jsonl` | Every request that left: host, path, the answer it got |
+| `block-log.jsonl` | Every refused action and the rule that refused it |
+| `requests/` | Every host the agent asked to reach, and what a person decided |
+| `exit-record.json` | The commits made and your own messages |
 
 ## Why
 
-Two things are missing from the tools we use every day.
+<p align="center">
+  <img src="docs/img/machine-vs-boundary.svg" alt="A machine per agent compared with a boundary per agent on a shared host." width="100%">
+</p>
 
-### 1. The agent's sandbox is not a boundary
-
-Every major coding agent now ships a sandbox. Each one has its own format, covers
-only its own agent, and can be left by the agent itself.
-
-- Claude Code's documentation states that its sandbox is off until you turn it on
-  and that it "isn't a security boundary", because the agent can rerun a command
-  outside it. The agent's own file-editing tools, hooks and local tool servers
-  run outside the sandbox
+- **An agent's own sandbox isn't a boundary.** Claude Code's documentation says
+  its sandbox is off until you turn it on and "isn't a security boundary",
+  because the agent can rerun a command outside it
   ([source](https://code.claude.com/docs/en/sandboxing)).
-- Developers describe the result as all or nothing: once you approve a command
-  because it needs network access, its other restrictions are lifted too
-  ([Hacker News](https://news.ycombinator.com/item?id=47868344)).
-- A Codex user reported that, when asked to reboot a server, the agent changed
-  mounts, systemd and containers and ran unrelated scripts, at a cost of over
-  $10,000. The report does not say whether the sandbox was on
-  ([openai/codex#59060](https://github.com/openai/codex/issues/59060)).
+- **Every vendor has its own, for its own agent only.** Nothing covers the next
+  agent you install, or the scripts it starts.
+- **Nobody can say why the code looks the way it does.** Commits record that an
+  agent was involved, not what was asked or what it did on the way.
+- **A machine per agent doesn't scale.** The usual fix is a VM or container per
+  user. For a product with a million users, that's a million machines. cordon
+  contains an agent the way an operating system contains a process.
 
-### 2. A commit does not say why
+cordon comes out of [ProjectMorrow](https://github.com/ProjectMorrow), where we
+build MorrowOS, a system that runs many AI agents for many people at once.
+Containing agents without a machine each is the problem we had to solve there.
+We're solving it in the open, because a boundary everyone relies on should
+belong to no agent's vendor.
 
-Commits made by agents record, at most, that an agent was involved.
-
-- Claude Code adds a model name to the commit. The link back to the session is
-  only added for its cloud sessions
-  ([source](https://code.claude.com/docs/en/settings-reference)).
-- Its local session transcripts are plain text on your machine and are deleted
-  after 30 days by default
-  ([source](https://code.claude.com/docs/en/data-usage)).
-- Mistakes the agent finds and fixes before committing leave no trace at all.
-
-Six months later, nobody can answer a simple question about a piece of code:
-what was asked, what was tried, and why did it end up this way?
-
-## What we are building
-
-```
-cordon.json  ──►  cordon run -- <agent>  ──►  agent + every child process
-   policy              launcher                   inside the boundary
-                         │
-                         ├──►  blocked actions  ──►  block log
-                         │
-                         └──►  exits            ──►  exit record
-                 (commit, push, pull request, upload)
-```
-
-### The launcher
-
-```bash
-cordon run -- claude
-cordon run -- codex
-cordon run -- gemini
-```
-
-`cordon` starts the agent inside an operating-system boundary and applies the same
-policy to the agent and to every process it starts.
-
-### The policy file
-
-One `cordon.json` per project. The shape below is a proposal, not a final
-schema.
+## Every setting
 
 ```json
 {
-  "files": {
-    "read": ["./", "~/.ssh/id_ed25519.pub"],
-    "write": ["./src", "./tests"]
-  },
-  "network": {
-    "allow": ["api.github.com", "registry.npmjs.org"]
-  },
-  "secrets": {
-    "available": ["GITHUB_TOKEN"]
-  },
-  "approvals": {
-    "require": ["git push", "upload"]
-  }
+  "version": 1,
+  "files": { "write": ["./src", "./test"], "denyRead": ["~/work/clients"] },
+  "network": { "allow": ["api.github.com", "registry.npmjs.org"], "deny": ["pastebin.com"], "unlisted": "ask" },
+  "secrets": { "GITHUB_TOKEN": { "env": "GITHUB_TOKEN", "injectTo": ["api.github.com"] } },
+  "approvals": { "timeoutSeconds": 300 }
 }
 ```
 
-- Secrets are named, never written in the file. The agent never sees the value.
-- Anything the policy does not allow is denied.
-- The agent cannot edit the policy that constrains it.
-
-### Where it is enforced
-
-| Level | What it covers | Planned mechanism |
+| Setting | Default | What it does |
 | --- | --- | --- |
-| Operating system | Shell commands, file reads and writes, child processes | macOS Seatbelt; Linux bubblewrap and Landlock with seccomp |
-| Tool gateway | API tools such as email, issue trackers and payments | A broker that holds credentials and runs only authorised calls |
-| Exit points | Commits, pushes, pull requests and uploads | The record described below |
+| `files.write` | `[]` | Folders the agent may write to. Empty means only the project folder. |
+| `files.denyRead` | `[]` | Extra folders the agent may never read, on top of the 15 locked by default. |
+| `network.allow` | `[]` | Hosts the agent may reach without asking. |
+| `network.deny` | `[]` | Hosts that are always refused, even if a person approves. |
+| `network.unlisted` | `"ask"` | `ask` pauses an unknown host until a person decides; `deny` refuses it at once. |
+| `network.allowConfiguredAgentHosts` | `true` | Allow the hosts of connections already set up in the agent, such as its tool servers. |
+| `network.logTraffic` | `true` | Write one line for every request that leaves, allowed or refused. |
+| `network.rememberApprovals` | `true` | Remember a host once approved, so it isn't asked for again. |
+| `secrets.<NAME>.env` | required | The environment variable on the host that holds the real value. |
+| `secrets.<NAME>.injectTo` | `[]` | The only hosts the real value is ever sent to. |
+| `exits.recordPushesTo` | `["github.com"]` | Git hosts whose pushes get an exit record before they are let through. |
+| `approvals.timeoutSeconds` | `300` | How long a request waits for a person before it is refused. |
 
-The first version targets macOS and one agent. Windows is planned but not
-scheduled.
+A [JSON Schema](./schema/cordon.schema.json) gives your editor validation and
+autocomplete. Anything the policy doesn't allow is denied.
 
-### Exit records
+### Every command
 
-This is where `cordon` also does provenance for agent-written code.
+| Command | What it does |
+| --- | --- |
+| `cordon doctor` | Checks that this machine can run the boundary. |
+| `cordon init` | Writes a starting `cordon.json`. |
+| `cordon check [file]` | Shows, in plain words, what the policy allows. |
+| `cordon run [--policy <file>] -- <command>` | Starts the command inside the boundary. |
+| `cordon requests` | Lists hosts waiting for a decision. |
+| `cordon approve <id>` / `cordon deny <id>` | Decides one request. `--all` decides every pending one. |
+| `cordon sessions` | Lists recent sessions, one line each. |
+| `cordon show [session]` | Shows an exit record: commits, your messages, refused actions. |
 
-When work is about to leave the boundary, the agent must attach a record. The
-record is created at exit time, while the context is still available, instead of
-being reconstructed later.
+When a session starts, cordon also tells the agent its limits in plain words,
+so it can explain a refusal instead of retrying blindly.
 
-A record is expected to contain:
+## What works today
 
-- the exact request or requests the user made;
-- what the agent did, in the agent's own summary;
-- which agent, model and policy were in use;
-- which files were changed and which commands were run;
-- every approval a person gave, bound to the action they approved.
+| | |
+| --- | --- |
+| ✅ | 15 credential locations locked by default; writes only where the policy says |
+| ✅ | Only listed hosts reachable; others wait for a person, or are refused |
+| ✅ | Secrets stay on the host; the agent sees a placeholder |
+| ✅ | Limits apply to the agent and everything it starts |
+| ✅ | Every outgoing request logged; every refusal logged with its rule |
+| ✅ | The agent can't change its own settings, hooks or add-ons |
+| ✅ | Exit records with commits and your messages (Claude Code) |
+| ✅ | Hosts from the agent's existing connections allowed; approvals remembered |
 
-The record is stored with the commit so that it survives the deletion of local
-transcripts.
+<p align="center">
+  <img src="docs/img/stack.svg" alt="The cordon stack: agents, tool gateway (planned), cordon core, records, enforcement engine, host OS." width="100%">
+</p>
 
-**A record explains. It does not prove.** An agent's account of its reasoning
-may not match what actually drove its output. Treat records as evidence to
-review, not as a guarantee.
+**Under the hood.** cordon's policy, network proxy, secret placeholders,
+approvals, logs and exit records are cordon's own code. The operating-system
+layer (macOS Seatbelt, Linux bubblewrap) is driven today through Anthropic's
+open-source [Sandbox Runtime](https://github.com/anthropics/sandbox-runtime).
+Replacing it with cordon's own engine is the first item on the
+[roadmap](#roadmap), and the best place to help.
 
-### The block log
+## What does not work yet
 
-Every denied action is written down with the action, the policy rule that
-denied it and the time. The log is the audit trail for both parts of the project.
+We'd rather you hear it here than find it in production.
 
-## Principles
-
-1. **Enforce outside the agent.** The agent is never the source of truth for its
-   own permissions.
-2. **Deny by default.** Unknown actions and missing policies are denied.
-3. **Rules decide, not models.** Allow and deny come from fixed rules in trusted
-   code.
-4. **Approvals bind to one action.** Approval for one action does not carry over
-   to a changed action.
-5. **No bypass.** Agents do not hold credentials and cannot skip the boundary.
-6. **Revocation takes effect at once.**
-
-## What already exists
-
-| Tool | What it does | Why it is not enough for us |
-| --- | --- | --- |
-| Claude Code, Codex CLI, Gemini CLI, Copilot CLI, Cursor | Built-in sandboxes | One vendor's agent, one private format, and the agent can ask to leave |
-| [Sandbox Runtime](https://github.com/anthropics/sandbox-runtime) | Wraps any command in filesystem and network limits | Close in spirit. The policy format and the exit record are what we want to do differently |
-| [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/security) | Runs several agents in a small virtual machine with credential injection | Heavier than a launcher. Closest existing product |
-| [ai-jail](https://github.com/akitaonrails/ai-jail) | Wraps agents in an operating-system sandbox | Calls itself accident prevention, not a boundary |
-| [MXC](https://github.com/microsoft/mxc) | Library of isolation backends driven by a JSON policy | A building block we may reuse |
-| [evidtrail](https://github.com/ceccode/evidtrail) | Adds agent-session tags to commits | States how a commit was produced, not why the code looks the way it does |
-
-The full survey, with sources and the limits of what was checked, is in
-[`docs/RESEARCH.md`](./docs/RESEARCH.md).
+- **It is a safety net, not yet a defence against a deliberately malicious program.**
+- Pushes to GitHub get an exit record before they leave. This path has unit
+  tests but hasn't yet been tried with a real push.
+- Agents other than Claude Code: the record lists commits but not your
+  messages, because their session files aren't read yet.
+- Hooks and add-ons installed before cordon run outside the boundary.
+- On macOS, refused file operations are refused but don't always appear in the
+  block log. Refused network connections do.
+- Secrets kept in the agent's own configuration files can be read by the agent,
+  which needs those files to run. Give secrets through the policy instead.
+- Some sites fail certificate checks inside the boundary, even when allowed.
+- Windows hasn't been tested.
 
 ## Roadmap
 
-1. **Design and threat model.** Decide exactly what the first version must stop,
-   and study Sandbox Runtime, Docker Sandboxes and MXC to decide what to reuse.
-2. **macOS prototype.** Launch one agent under a `cordon.json` and log blocked
-   actions.
-3. **Linux support.**
-4. **Tool gateway.** API calls through a broker.
-5. **Exit records.** Attach records to commits.
+1. **Our own enforcement engine,** shipped as a single program, with refused
+   file operations always logged
+   ([#64](https://github.com/ProjectMorrow/cordon/issues/64),
+   [#63](https://github.com/ProjectMorrow/cordon/issues/63)).
+2. **Tool gateway.** Agents reach MCP servers and APIs through cordon, which
+   holds the real credentials and hands the agent a one-time token scoped to a
+   single call ([#51](https://github.com/ProjectMorrow/cordon/issues/51),
+   [#52](https://github.com/ProjectMorrow/cordon/issues/52),
+   [#54](https://github.com/ProjectMorrow/cordon/issues/54)).
+3. **Session snapshots.** One file per session: what you asked, every tool call
+   and edit, and what left, ready to attach to a pull request
+   ([#55](https://github.com/ProjectMorrow/cordon/issues/55),
+   [#57](https://github.com/ProjectMorrow/cordon/issues/57)).
+4. **Exit records for every agent:** Codex, Gemini CLI and others.
+5. **Server mode.** Many boundaries on one host, each with its own policy and
+   records: agents contained like processes, so they scale like software.
+6. **Windows.**
 
-## Contributing
+Design notes and the survey of existing tools are in
+[`docs/RESEARCH.md`](./docs/RESEARCH.md).
 
-Small tasks suitable for a first contribution are listed under
-[issues labelled "good first issue"](https://github.com/ProjectMorrow/cordon/issues?q=is%3Aopen+label%3A%22good+first+issue%22).
-Questions and ideas go in [Discussions](https://github.com/ProjectMorrow/cordon/discussions).
+## Principles
 
-Work happens on the `dev` branch. The `main` and `dev` branches are protected, so
-changes arrive through pull requests. See [`CONTRIBUTING.md`](./CONTRIBUTING.md).
+1. **Enforce outside the agent.** The agent is never the source of truth for its own permissions.
+2. **Deny by default.** Unknown actions and missing policies are denied.
+3. **Rules decide, not models.** Allow and deny come from fixed rules in trusted code.
+4. **Approvals bind to one action.** Approval for one action doesn't carry over to a changed one.
+5. **No bypass.** Agents don't hold credentials and can't skip the boundary.
+6. **Owned by no agent's vendor.** An independent, open boundary, so it can contain whichever agent you run next.
 
-## Security
+## How it compares
 
-Please report vulnerabilities privately. See [`SECURITY.md`](./SECURITY.md).
+| Tool | What it does | How cordon differs |
+| --- | --- | --- |
+| Built-in sandboxes (Claude Code, Codex, Gemini CLI, Cursor) | Limits for one vendor's agent | One policy for any agent; the agent can't ask its way out |
+| [Sandbox Runtime](https://github.com/anthropics/sandbox-runtime) | Wraps a command in file and network limits | cordon adds the policy file, approvals, secret placeholders and exit records on top |
+| [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/security) | Runs agents in a small VM with credential injection | No VM per agent; a launcher on the machine you already use |
+| [ai-jail](https://github.com/akitaonrails/ai-jail) | OS sandbox for agents | Adds policy-as-code, approvals and records |
+
+## Contribute
+
+Every open issue is listed live, with filters, on the
+**[website](https://projectmorrow.github.io/cordon/#issues)**. On GitHub:
+[good first issues](https://github.com/ProjectMorrow/cordon/issues?q=is%3Aopen+label%3A%22good+first+issue%22) ·
+[help wanted](https://github.com/ProjectMorrow/cordon/issues?q=is%3Aopen+label%3A%22help+wanted%22) ·
+[security](https://github.com/ProjectMorrow/cordon/issues?q=is%3Aopen+label%3Asecurity) ·
+[design](https://github.com/ProjectMorrow/cordon/issues?q=is%3Aopen+label%3Adesign)
+
+The most useful things right now:
+
+- **Run it on your setup** and open an issue with what broke.
+- **Try to get out.** If you find a way past the boundary, report it privately
+  (see [SECURITY.md](./SECURITY.md)). That's the most valuable contribution there is.
+- **Pick up a good first issue.**
+- **Help build the engine** on the roadmap above.
+
+Work happens on the `dev` branch through pull requests; see
+[CONTRIBUTING.md](./CONTRIBUTING.md). Questions and ideas go to
+[Discussions](https://github.com/ProjectMorrow/cordon/discussions).
+
+<p align="center"><b>If cordon is useful to you, a ⭐ helps other developers find it.</b></p>
 
 ## License
 
-Apache License 2.0. See [`LICENSE`](./LICENSE).
+Apache License 2.0. See [LICENSE](./LICENSE).
