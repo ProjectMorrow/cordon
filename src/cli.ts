@@ -6,7 +6,7 @@ import { compilePolicy, describePolicy, parsePolicy } from './policy.js';
 import { run } from './launcher.js';
 import { randomUUID } from 'node:crypto';
 import { buildSnapshot, snapshotMarkdown } from './snapshot.js';
-import { connectionRules } from './exit-guard.js';
+import { connectionRules, connectionUsage, connectionUsageMarkdown, type TrafficEntry } from './exit-guard.js';
 import { proxyRun } from './local-proxy.js';
 import { doctor, inGitRepo, initPolicy, inspectPolicy } from './inspect.js';
 import { defaultEnvFile, envFileNames, envFileValues } from './env-file.js';
@@ -49,6 +49,8 @@ Usage:
   cordon sessions
       List recent sessions with a one-line summary of each.
   cordon show [session folder]
+  cordon connections [session folder]
+      What each connection held by cordon was used for.
       Print a session's exit record: commits, messages and refused actions.
   cordon env names
       List the variables in the project's .env file, by name only.
@@ -240,6 +242,25 @@ async function main(): Promise<number> {
       return 1;
     }
     process.stdout.write(snapshotMarkdown(buildSnapshot(dir)));
+    return 0;
+  }
+
+  if (command === 'connections') {
+    const dir = argv[1] ? resolve(argv[1]) : latestSessionDir();
+    if (!dir) {
+      process.stdout.write('No sessions yet.\n');
+      return 0;
+    }
+    const logFile = join(dir, 'traffic-log.jsonl');
+    if (!existsSync(logFile)) {
+      process.stdout.write(`No traffic log in ${dir}.\n`);
+      return 1;
+    }
+    const entries = readFileSync(logFile, 'utf8')
+      .split('\n')
+      .filter(line => line.trim() !== '')
+      .map(line => JSON.parse(line) as TrafficEntry);
+    process.stdout.write(connectionUsageMarkdown(connectionUsage(entries)));
     return 0;
   }
 

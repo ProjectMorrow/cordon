@@ -126,15 +126,21 @@ export function makeExitGuard(options: ExitGuardOptions) {
         runToken,
         realSecret: secretForHost(host),
       });
-      if (decision === null) return { action: 'allow' };
-      if (decision.action === 'deny') return { action: 'deny', status: decision.status ?? 403, reason: decision.reason };
-      options.onSubstitute?.(host);
-      const headerName = decision.header[0];
-      return {
-        action: 'allow',
-        removeHeaders: [headerName],
-        setHeaders: [decision.header],
-      };
+      // The connection's name is kept on the decision so the log shows it.
+      type Tagged = RequestDecision & { connection?: string };
+      const tagged: Tagged =
+        decision === null
+          ? { action: 'allow', connection: rule.name }
+          : decision.action === 'deny'
+            ? { action: 'deny', status: decision.status ?? 403, reason: decision.reason, connection: rule.name }
+            : {
+                action: 'allow',
+                removeHeaders: [decision.header[0]],
+                setHeaders: [decision.header],
+                connection: rule.name,
+              };
+      if (tagged.action === 'allow' && decision?.action === 'allow') options.onSubstitute?.(host);
+      return tagged;
     }
 
     const restore = restoreHeader(request, host);
@@ -185,6 +191,8 @@ export interface TrafficEntry {
   path: string;
   status?: number;
   refused?: string;
+  /** The name of the connection in the policy, when the request went to one. */
+  connection?: string;
 }
 
 /** One line for every request that leaves through cordon, allowed or refused. */
@@ -223,6 +231,8 @@ export function withTrafficLog(
       log.add({ ...entry, refused: reason });
       throw error;
     }
+    const tagged = decision as RequestDecision & { connection?: string };
+    if (tagged.connection) entry.connection = tagged.connection;
     if (decision.action === 'deny') {
       log.add({ ...entry, refused: decision.reason ?? 'refused' });
       return decision;
@@ -314,4 +324,57 @@ export function decideBinding(input: {
   }
   const value = rule.auth === 'bearer' ? `Bearer ${input.realSecret}` : input.realSecret;
   return { action: 'allow', name: rule.name, header: [rule.auth === 'bearer' ? 'Authorization' : rule.headerName, value] };
+}
+
+export interface ConnectionUsage {
+  name: string;
+  /** Requests that were sent. */
+  sent: number;
+  /** Requests cordon refused. */
+  refused: number;
+  /** Each path with how many times it was used, most used first. */
+  paths: Array<{ path: string; count: number }>;
+  first?: string;
+  last?: string;
+}
+
+/** Summarise what each connection was used for, from a traffic log. */
+export function connectionUsage(entries: TrafficEntry[]): ConnectionUsage[] {
+  const usage = new Map<string, ConnectionUsage>();
+  for (const entry of entries) {
+    if (!entry.connection) continue;
+    const current = usage.get(entry.connection) ?? {
+      name: entry.connection,
+      sent: 0,
+      refused: 0,
+      paths: [],
+    };
+    current.first ??= entry.at;
+    current.last = entry.at;
+    if (entry.refused) current.refused += 1;
+    else current.sent += 1;
+    const path = current.paths.find(item => item.path === entry.path);
+    if (path) path.count += 1;
+    else current.paths.push({ path: entry.path, count: 1 });
+    usage.set(entry.connection, current);
+  }
+  return [...usage.values()].map(item => ({ ...item, paths: item.paths.sort((a, b) => b.count - a.count) }));
+}
+
+/** The usage as text, one block per connection. */
+export function connectionUsageMarkdown(usage: ConnectionUsage[]): string {
+  if (usage.length === 0) return 'No connection in the policy was used in this session.\n';
+  return usage
+    .map(
+      item =>
+        [
+          `${item.name}: ${item.sent} request(s) sent, ${item.refused} refused`,
+          item.first ? `  From ${item.first} to ${item.last}` : '',
+          ...item.paths.slice(0, 20).map(p => `  ${String(p.count).padStart(4)}  ${p.path}`),
+          item.paths.length > 20 ? `  ... and ${item.paths.length - 20} more path(s)` : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+    )
+    .join('\n\n');
 }

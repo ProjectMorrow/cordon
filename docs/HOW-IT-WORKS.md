@@ -216,6 +216,10 @@ files like any other program of yours.
 
 The aim remains that the agent never holds a credential of any kind.
 
+**What each connection was used for.** `cordon connections` reads the session's
+traffic log and shows, for each connection in the policy, how many requests
+were sent, how many cordon refused, over what time, and which paths were used.
+
 | Kind of connection | Today | Planned |
 | --- | --- | --- |
 | A secret named in the policy | Placeholder inside, real value added by cordon | Unchanged |
