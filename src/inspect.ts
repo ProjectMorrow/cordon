@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
-import { compilePolicy, parsePolicy, DEFAULT_DENY_READ } from './policy.js';
+import { compilePolicy, parsePolicy, projectReadRoots, DEFAULT_DENY_READ } from './policy.js';
+import { homedir } from 'node:os';
 
 /** Check whether the sandbox engine can run on this machine. */
 export function doctor(): { ok: boolean; lines: string[] } {
@@ -19,9 +20,9 @@ export function doctor(): { ok: boolean; lines: string[] } {
 }
 
 /** Say what a policy will do, without starting anything. */
-export function inspectPolicy(file: string, cwd: string): string[] {
+export function inspectPolicy(file: string, cwd: string, command?: string[]): string[] {
   const policy = parsePolicy(JSON.parse(readFileSync(file, 'utf8')));
-  compilePolicy(policy, { cwd });
+  compilePolicy(policy, { cwd, policyFile: file });
   const lines: string[] = [`Policy file: ${resolve(file)}`];
   lines.push(
     policy.files.write.length > 0
@@ -31,6 +32,15 @@ export function inspectPolicy(file: string, cwd: string): string[] {
   lines.push(
     `May never read: ${[...DEFAULT_DENY_READ, ...policy.files.denyRead].join(', ')}`
   );
+  if (policy.files.readScope === 'project') {
+    const roots = projectReadRoots(policy, { cwd, command: command ?? [], home: homedir() });
+    lines.push('May read: this project and the tools it runs on. The rest of the home folder is hidden:');
+    for (const root of roots) lines.push(`  ${root}`);
+    lines.push('  (a tool installed elsewhere in the home folder will not start; add its folder to files.read)');
+  } else {
+    lines.push('May read: anything except the folders above (files.readScope is "anywhere")');
+  }
+  lines.push('May never change: cordon.json and ~/.cordon');
   lines.push(`May reach without asking: ${policy.network.allow.join(', ') || 'no extra hosts'}`);
   lines.push(
     policy.network.unlisted === 'ask'

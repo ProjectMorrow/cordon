@@ -6,6 +6,8 @@ import { compilePolicy, describePolicy, parsePolicy } from './policy.js';
 import { run } from './launcher.js';
 import { doctor, inGitRepo, initPolicy, inspectPolicy } from './inspect.js';
 import { RequestStore } from './requests.js';
+import { PolicyPins } from './pins.js';
+import { createInterface } from 'node:readline/promises';
 
 const sessionsRoot = join(homedir(), '.cordon', 'sessions');
 
@@ -34,13 +36,16 @@ function usage(): string {
 Usage:
   cordon init
       Create a starting cordon.json in the current folder.
-  cordon check [file]
-      Check a policy file and show what it allows.
+  cordon check [file] [-- <agent command>]
+      Check a policy file and show what it allows, including what the agent
+      will be able to read.
   cordon doctor
       Check that the sandbox engine can run on this machine.
-  cordon run [--policy <file>] -- <agent command>
+  cordon run [--policy <file>] [--accept-policy] -- <agent command>
       Start an agent inside the boundary. The policy file defaults to
-      cordon.json in the current folder.
+      cordon.json in the current folder. If the policy changed since its last
+      run, the change is shown and you are asked first; --accept-policy
+      accepts it without asking (for scripts and CI).
   cordon sessions
       List recent sessions with a one-line summary of each.
   cordon show [session folder]
@@ -81,6 +86,30 @@ async function main(): Promise<number> {
       process.stderr.write(`No policy file at ${policyFile}.\n`);
       return 1;
     }
+    // A policy that changed since its last run is shown before it is used.
+    // The agent cannot write the policy or ~/.cordon, so a change here was
+    // made outside the boundary; a person decides whether to trust it.
+    const pins = new PolicyPins(join(homedir(), '.cordon', 'policy-pins.json'));
+    const policyText = readFileSync(policyFile, 'utf8');
+    const pin = pins.check(policyFile, policyText);
+    if (pin.status === 'changed') {
+      process.stderr.write(`[cordon] ${policyFile} changed since it last ran (${pin.previous.at}):\n`);
+      for (const line of pin.diff) process.stderr.write(`          ${line}\n`);
+      if (!own.includes('--accept-policy')) {
+        if (!process.stdin.isTTY) {
+          process.stderr.write('[cordon] Not starting. Review the change, then run again with --accept-policy.\n');
+          return 1;
+        }
+        const rl = createInterface({ input: process.stdin, output: process.stderr });
+        const answer = (await rl.question('[cordon] Run with the changed policy? [y/N] ')).trim().toLowerCase();
+        rl.close();
+        if (answer !== 'y' && answer !== 'yes') {
+          process.stderr.write('[cordon] Not started.\n');
+          return 1;
+        }
+      }
+    }
+    if (pin.status !== 'same') pins.save(policyFile, policyText);
     const result = await run({
       cwd: process.cwd(),
       policyFile,
@@ -109,12 +138,15 @@ async function main(): Promise<number> {
   }
 
   if (command === 'check') {
-    const file = argv[1] ? resolve(argv[1]) : join(process.cwd(), 'cordon.json');
+    const dash = argv.indexOf('--');
+    const checkCommand = dash >= 0 ? argv.slice(dash + 1) : [];
+    const fileArg = argv[1] && argv[1] !== '--' ? argv[1] : undefined;
+    const file = fileArg ? resolve(fileArg) : join(process.cwd(), 'cordon.json');
     if (!existsSync(file)) {
       process.stderr.write(`No policy file at ${file}. Run "cordon init" to create one.\n`);
       return 1;
     }
-    process.stdout.write(`${inspectPolicy(file, process.cwd()).join('\n')}\n`);
+    process.stdout.write(`${inspectPolicy(file, process.cwd(), checkCommand).join('\n')}\n`);
     return 0;
   }
 
@@ -218,8 +250,14 @@ async function main(): Promise<number> {
   return 1;
 }
 
-main().catch(error => {
-  process.stderr.write(`cordon: ${error instanceof Error ? error.message : String(error)}\n`);
-  // Leave immediately: the engine's helpers can keep the process alive.
-  process.exit(1);
-});
+main()
+  .then(code => {
+    // The value main returns is the exit status; without this every command,
+    // including a failed doctor or a refused run, reported success.
+    process.exitCode = code;
+  })
+  .catch(error => {
+    process.stderr.write(`cordon: ${error instanceof Error ? error.message : String(error)}\n`);
+    // Leave immediately: the engine's helpers can keep the process alive.
+    process.exit(1);
+  });
