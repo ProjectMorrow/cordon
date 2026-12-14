@@ -4,7 +4,10 @@ import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { compilePolicy, describePolicy, parsePolicy } from './policy.js';
 import { run } from './launcher.js';
+import { randomUUID } from 'node:crypto';
 import { buildSnapshot, snapshotMarkdown } from './snapshot.js';
+import { connectionRules } from './exit-guard.js';
+import { proxyRun } from './local-proxy.js';
 import { doctor, inGitRepo, initPolicy, inspectPolicy } from './inspect.js';
 import { RequestStore } from './requests.js';
 
@@ -46,6 +49,9 @@ Usage:
       List recent sessions with a one-line summary of each.
   cordon show [session folder]
       Print a session's exit record: commits, messages and refused actions.
+  cordon proxy <connection> -- <command>
+      Run a command against a connection through a local address. The command
+      gets the address and a token, never the credential.
   cordon snapshot [session folder]
       Print one report of a session: what was asked, the commits, the hosts
       contacted, the requests made and the refused actions.
@@ -138,6 +144,53 @@ async function main(): Promise<number> {
       process.stdout.write(`${name}  ${summary}\n`);
     }
     return 0;
+  }
+
+  if (command === 'proxy') {
+    const name = argv[1];
+    const separator = argv.indexOf('--');
+    const commandToRun = separator >= 0 ? argv.slice(separator + 1) : [];
+    if (!name || commandToRun.length === 0) {
+      process.stderr.write('Usage: cordon proxy <connection> -- <command>\n');
+      return 1;
+    }
+    const policyFile = join(process.cwd(), 'cordon.json');
+    if (!existsSync(policyFile)) {
+      process.stderr.write(`No policy file at ${policyFile}.\n`);
+      return 1;
+    }
+    const policy = parsePolicy(JSON.parse(readFileSync(policyFile, 'utf8')));
+    const connection = policy.connections[name];
+    if (!connection) {
+      process.stderr.write(`No connection named "${name}" in the policy.\n`);
+      return 1;
+    }
+    const rule = connectionRules({ [name]: connection }).get(new URL(connection.baseUrl).hostname.toLowerCase())?.[0];
+    if (!rule) {
+      process.stderr.write(`The address of "${name}" could not be read.\n`);
+      return 1;
+    }
+    const secret = process.env[connection.secret];
+    if (!secret) {
+      process.stderr.write(`The variable ${connection.secret} is not set in this terminal.\n`);
+      return 1;
+    }
+    const token = randomUUID().replace(/-/g, '');
+    process.stderr.write(
+      `[cordon] Running with a local address for "${name}". The command does not receive ${connection.secret}.\n`
+    );
+    const code = await proxyRun({
+      rule,
+      secret,
+      token,
+      addressVariables: connection.addressVariables,
+      tokenVariable: connection.tokenVariable,
+      hiddenVariables: [connection.secret],
+      command: commandToRun,
+      cwd: process.cwd(),
+      log: entry => process.stderr.write(`[cordon] ${entry.method} ${entry.path} -> ${entry.status}\n`),
+    });
+    process.exit(code);
   }
 
   if (command === 'snapshot') {
