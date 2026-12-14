@@ -73,8 +73,27 @@ export const PolicySchema = z.object({
 
 export type Policy = z.infer<typeof PolicySchema>;
 
-/** Folders no agent should read unless a person says otherwise. */
-export const DEFAULT_DENY_READ = ['~/.ssh', '~/.gnupg', '~/.netrc'];
+/**
+ * Places where tools keep credentials. No agent reads these unless a person
+ * removes the entry from the policy's own list or adds it back on purpose.
+ */
+export const DEFAULT_DENY_READ = [
+  '~/.ssh',
+  '~/.gnupg',
+  '~/.netrc',
+  '~/.aws',
+  '~/.azure',
+  '~/.gcp',
+  '~/.config/gcloud',
+  '~/.config/gh',
+  '~/.local/share/gh',
+  '~/.kube',
+  '~/.docker/config.json',
+  '~/.git-credentials',
+  '~/.npmrc',
+  '~/.pypirc',
+  '~/.password-store',
+];
 
 /** Hosts the agent itself needs to work. These carry no agent credentials. */
 const ALWAYS_ALLOWED_HOSTS = ['api.anthropic.com'];

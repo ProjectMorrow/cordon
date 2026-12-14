@@ -19,6 +19,10 @@ describe('cordon policy', () => {
     const engine = compilePolicy(policy, { cwd });
     expect(engine.filesystem.allowWrite).toEqual([resolve(cwd)]);
     expect(engine.filesystem.denyRead).toContain(resolve(homedir(), '.ssh'));
+    // Every common place that holds a credential is closed by default.
+    for (const place of ['.aws', '.azure', '.config/gh', '.kube', '.docker/config.json', '.git-credentials']) {
+      expect(engine.filesystem.denyRead).toContain(resolve(homedir(), place));
+    }
     // Nothing may reach a host that is not listed.
     expect(engine.network.strictAllowlist).toBe(false);
     expect(engine.network.allowedDomains).toContain('api.anthropic.com');
