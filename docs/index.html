@@ -333,7 +333,7 @@ section.block{padding:110px 0 0}
   <div class="wrap">
     <a class="news" href="https://www.npmjs.com/package/@projectmorrow/cordon"><span>New</span> cordon is on npm. Wrap any agent in one command →</a>
     <h1>A boundary your agent<br>can't change</h1>
-    <p class="sub">cordon runs Claude Code, Codex or any agent inside limits the operating system enforces. Your credentials are locked by default, secrets never reach the agent, and everything that leaves is written down.</p>
+    <p class="sub">cordon runs Claude Code, Codex or any agent inside limits the operating system enforces. The agent sees only the project you opened, can't touch its own policy, never holds your secrets, and everything that leaves is written down.</p>
     <div class="btns">
       <a class="pill solid lg" href="https://github.com/ProjectMorrow/cordon">★ Star on GitHub →</a>
       <a class="pill soft lg" href="#setup">Get started</a>
@@ -551,7 +551,7 @@ section.block{padding:110px 0 0}
     </div>
 
     <div class="grid4">
-      <div class="fcard reveal"><div class="ic">⊘</div><h3>Locked by default</h3><p>15 credential locations refused before you write a rule: ~/.ssh, ~/.aws, ~/.kube, ~/.docker, ~/.git-credentials, ~/.npmrc and more.</p><span class="tag">files.denyRead</span></div>
+      <div class="fcard reveal"><div class="ic">⊘</div><h3>Only the project</h3><p>The agent sees the folder you opened it in and the tools it runs on. The rest of your home folder is hidden, and 15 credential locations stay locked.</p><span class="tag">files.readScope</span></div>
       <div class="fcard reveal"><div class="ic">⚿</div><h3>Secrets it never sees</h3><p>The agent holds a placeholder. The real value is added on your machine, only for the hosts you name.</p><span class="tag">secrets.injectTo</span></div>
       <div class="fcard reveal"><div class="ic">?</div><h3>Asks before new hosts</h3><p>An unlisted host pauses until you approve it. No answer in 5 minutes means no. Some hosts can never be approved.</p><span class="tag">network.unlisted</span></div>
       <div class="fcard reveal"><div class="ic">⇪</div><h3>Every exit explained</h3><p>Every request and refusal is logged. Pushes carry a record of what you asked and what the agent did.</p><span class="tag">cordon show</span></div>
@@ -603,6 +603,8 @@ section.block{padding:110px 0 0}
       <table class="ref">
         <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
         <tbody>
+          <tr><td>files.readScope</td><td>"project"</td><td><code>project</code>: only the project, the agent's own folders and its toolchains can be read. <code>anywhere</code>: everything except the credential locations.</td></tr>
+          <tr><td>files.read</td><td>[]</td><td>Extra folders the agent may read when readScope is project.</td></tr>
           <tr><td>files.write</td><td>[]</td><td>Folders the agent may write to. Empty means only the project folder.</td></tr>
           <tr><td>files.denyRead</td><td>[]</td><td>Extra folders never to read, on top of the 15 credential locations locked by default.</td></tr>
           <tr><td>network.allow</td><td>[]</td><td>Hosts the agent may reach without asking.</td></tr>
@@ -620,7 +622,9 @@ section.block{padding:110px 0 0}
     </div>
     <div class="lists">
       <div class="reveal"><h3>Works today</h3><ul class="checks">
+        <li>Only the project is visible; the rest of the home folder is hidden</li>
         <li>15 credential locations locked; writes only where the policy says</li>
+        <li>The agent can't change its policy; a changed policy is shown before it runs</li>
         <li>Only listed hosts; others wait for you, or are refused</li>
         <li>Secrets stay on the host; the agent sees a placeholder</li>
         <li>Limits apply to everything the agent starts</li>

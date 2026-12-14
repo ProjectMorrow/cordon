@@ -59,7 +59,10 @@ describe('cordon policy', () => {
     // Settings, hooks and add-ons decide what runs outside the boundary.
     expect(engine.filesystem.denyWrite).toContain(resolve(homedir(), '.claude/settings*.json'));
     expect(engine.filesystem.denyWrite).toContain(resolve(cwd, '.claude/settings*.json'));
-    expect(compilePolicy(parsePolicy({}), { cwd }).filesystem.denyWrite).toEqual([]);
+    // With no known agent there are no agent settings to protect.
+    expect(
+      compilePolicy(parsePolicy({}), { cwd }).filesystem.denyWrite.filter(path => path.includes('.claude'))
+    ).toEqual([]);
   });
 
   it('allows the hosts the agent is already set up to use', () => {
