@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { join, sep } from 'node:path';
 import { isAbsolute, resolve } from 'node:path';
@@ -227,6 +227,16 @@ export function expandPath(path: string, cwd: string, home: string = homedir()):
   return result;
 }
 
+/** The path in the form the system itself uses, so one folder has one spelling. */
+function canonicalPath(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    // The folder does not exist (yet); keep the path as written.
+    return path;
+  }
+}
+
 /** The home folder from the system's user record, which does not follow the HOME variable. */
 function realHome(): string {
   try {
@@ -275,11 +285,13 @@ export function compilePolicy(
     // and against the account's real home folder, so a changed HOME variable
     // cannot move a credential store out of reach of the rule.
     denyRead: [
-      ...new Set([
-        ...DEFAULT_DENY_READ.map(path => expandPath(path, cwd)),
-        ...DEFAULT_DENY_READ.map(path => expandPath(path, cwd, realHome())),
-        ...policy.files.denyRead.map(path => expandPath(path, cwd)),
-      ]),
+      ...new Set(
+        [
+          ...DEFAULT_DENY_READ.map(path => expandPath(path, cwd)),
+          ...DEFAULT_DENY_READ.map(path => expandPath(path, cwd, realHome())),
+          ...policy.files.denyRead.map(path => expandPath(path, cwd)),
+        ].map(canonicalPath)
+      ),
     ],
       allowWrite: writeRoots.map(path => expandPath(path, cwd)),
       denyWrite: agent ? (AGENT_PROTECTED_SETTINGS[agent] ?? []).map(path => expandPath(path, cwd)) : [],
