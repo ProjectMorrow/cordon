@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cordon · Website option B</title>
+<style>
+  :root { --bg:#0e1116; --panel:#151a21; --ink:#e6e9ee; --muted:#8b95a3; --line:#242b35; --accent:#5ee0a0; --code:#0b0e12; }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15.5px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif; }
+  a { color:var(--accent); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  .top { position:sticky; top:0; z-index:5; display:flex; gap:28px; align-items:center; padding:14px 32px; background:rgba(14,17,22,.92); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); font:13px ui-monospace,SFMono-Regular,Menlo,monospace; }
+  .top .brand { font-weight:700; letter-spacing:.06em; color:var(--ink); margin-right:auto; }
+  .top a { color:var(--muted); }
+  .top a:hover { color:var(--ink); text-decoration:none; }
+  .top a.get { color:#0e1116; background:var(--accent); padding:5px 12px; border-radius:5px; font-weight:600; }
+  .wrap { max-width:1180px; margin:0 auto; padding:56px 32px 110px; }
+  .grid { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:64px; }
+  .side { position:sticky; top:72px; align-self:start; font:13px ui-monospace,Menlo,monospace; border-left:1px solid var(--line); padding-left:16px; }
+  .side a { display:block; padding:4px 0; color:var(--muted); }
+  .side a:hover { color:var(--ink); text-decoration:none; }
+  h1,h2,h3 { font-weight:600; letter-spacing:-.015em; line-height:1.2; margin:0 0 14px; }
+  h1 { font-size:3rem; max-width:16ch; }
+  h2 { font-size:1.35rem; margin-top:60px; padding-top:22px; border-top:1px solid var(--line); }
+  h2::before { content:"## "; color:var(--accent); font-family:ui-monospace,Menlo,monospace; font-weight:500; }
+  h3 { font-size:1.05rem; margin-top:26px; }
+  p { margin:0 0 16px; max-width:68ch; }
+  .lead { font-size:1.2rem; color:var(--muted); }
+  .kicker { font:12px ui-monospace,Menlo,monospace; letter-spacing:.14em; text-transform:uppercase; color:var(--accent); margin-bottom:14px; }
+  .kicker::before { content:"● "; }
+  code { font: .9em ui-monospace,SFMono-Regular,Menlo,monospace; background:var(--panel); padding:1px 6px; border-radius:4px; }
+  pre { background:var(--code); border:1px solid var(--line); border-radius:8px; padding:18px 20px; overflow:auto; font:13.5px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace; border-left:3px solid var(--accent); }
+  pre code { background:none; padding:0; }
+  .c { color:#5f6874; }
+  .k { color:var(--accent); }
+  .term { background:var(--code); border:1px solid var(--line); border-radius:8px; padding:18px 20px; font:13.5px/1.75 ui-monospace,Menlo,monospace; white-space:pre; overflow:auto; }
+  .term .p { color:var(--accent); }
+  .term .out { color:var(--muted); }
+  .term .bad { color:#ff8a7a; }
+  table { width:100%; border-collapse:collapse; margin:16px 0 8px; font-size:15px; }
+  th,td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+  td:first-child { font-family:ui-monospace,Menlo,monospace; font-size:13.5px; color:var(--muted); }
+  .note { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 18px; color:var(--muted); }
+  figure { margin:24px 0; }
+  figure img { width:100%; border:1px solid var(--line); border-radius:8px; display:block; }
+  figcaption { font-size:13.5px; color:var(--muted); margin-top:8px; }
+  .cols { display:grid; grid-template-columns:repeat(3,1fr); gap:18px; margin:24px 0; }
+  .col { border:1px solid var(--line); border-radius:8px; padding:18px; background:var(--panel); }
+  .col b { display:block; font-family:ui-monospace,Menlo,monospace; color:var(--accent); font-weight:600; font-size:13px; letter-spacing:.06em; margin-bottom:8px; }
+  .col p { font-size:14.5px; color:var(--muted); margin:0; }
+  @media (max-width:900px) { .grid { grid-template-columns:1fr; } .side { display:none; } .cols { grid-template-columns:1fr; } h1 { font-size:2.2rem; } }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <span class="brand">cordon</span>
+  <a href="#demo">Demo</a>
+  <a href="#quickstart">Start</a>
+  <a href="#policy">Policy</a>
+  <a href="#what">What it does</a>
+  <a href="#why">Why</a>
+  <a href="#limits">Limits</a>
+  <a class="get" href="https://github.com/ProjectMorrow/cordon">GitHub ↗</a>
+</div>
+
+<div class="wrap">
+  <div class="grid">
+    <main>
+      <div class="kicker">Open source · Apache 2.0 · early release</div>
+      <h1>A boundary for coding agents that the agent cannot change.</h1>
+      <p class="lead">A coding agent runs with the same access as the person who started it. cordon puts one policy file between the agent and everything else, and writes down what happened.</p>
+
+      <div class="cols">
+        <div class="col"><b>one policy file</b><p>Which folders an agent may write to, which it may never read, which hosts it may reach, and which secrets it may use without seeing them.</p></div>
+        <div class="col"><b>enforced outside</b><p>The limits are applied by the operating system, not by the agent's own prompts. A denied action stays denied.</p></div>
+        <div class="col"><b>every exit explained</b><p>When work leaves, cordon records the commits and your own messages. The agent is never asked to explain itself.</p></div>
+      </div>
+
+      <h2>Demo</h2>
+      <figure>
+        <img src="../demo/cordon-demo.gif" alt="cordon in use: setting up a policy, running inside the boundary, approving a host, reading the record">
+        <figcaption>21 seconds. Set up a policy, run inside the boundary, approve a host that is not listed, read the record. Drawn from the output of real commands.</figcaption>
+      </figure>
+
+      <h2>Quick start</h2>
+      <p>Node 22 or later. macOS and Linux are supported today.</p>
+      <pre><code><span class="k">npm</span> install -g @projectmorrow/cordon
+<span class="k">cd</span> your-project
+<span class="k">cordon</span> init             <span class="c"># creates cordon.json; edit it</span>
+<span class="k">cordon</span> check            <span class="c"># shows what the policy allows</span>
+<span class="k">cordon</span> run -- claude    <span class="c"># the agent starts inside the boundary</span></code></pre>
+      <p>When the agent tries to reach a host the policy does not list, cordon prints a request. Decide it from another terminal:</p>
+      <div class="term"><span class="p">$</span> cordon approve --all
+<span class="out">2 request(s) approved.</span>
+
+<span class="out">Outside the boundary:</span>
+<span class="bad">write outside the project: refused</span>
+<span class="bad">list a private folder: refused</span></div>
+
+      <h2>The policy</h2>
+      <pre><code>{
+  "files":   { "write": ["./src", "./test"] },
+  "network": { "allow": ["github.com", "api.github.com"], "unlisted": "ask" },
+  "secrets": { "GITHUB_TOKEN": { "env": "GITHUB_TOKEN", "injectTo": ["github.com"] } }
+}</code></pre>
+      <p>The agent never sees the real token. It holds a placeholder, and cordon adds the real value only to requests sent to the hosts named in the policy.</p>
+
+      <h2>What it does</h2>
+      <table>
+        <tr><td>blocks</td><td>Reads of private folders and writes outside the project. The command fails with "Operation not permitted".</td></tr>
+        <tr><td>asks</td><td>A host that is not listed waits until you approve or refuse it.</td></tr>
+        <tr><td>keeps</td><td>Secrets stay on your machine. The agent sees a placeholder.</td></tr>
+        <tr><td>logs</td><td>Every request that leaves, and every refused action with its reason.</td></tr>
+        <tr><td>records</td><td>The commits made and your own messages, with a note on each commit.</td></tr>
+      </table>
+
+      <h2>Why</h2>
+      <p>Every major coding agent ships a sandbox. Each covers only its own agent, uses its own settings, and can be left by the agent itself. Claude Code's documentation says its sandbox is off until you turn it on and "isn't a security boundary", because the agent can rerun a command outside it.</p>
+      <p>cordon applies the policy on the host, so the agent cannot loosen it, and one policy works for any agent started through cordon.</p>
+
+      <h2>Limits</h2>
+      <div class="note">A safety net against mistakes and damage, not yet a defence against a deliberately malicious program. Nothing has been run inside the boundary on Windows. Refused file operations on macOS do not always reach the block log.</div>
+    </main>
+
+    <aside class="side">
+      <a href="#demo">Demo</a>
+      <a href="#quickstart">Quick start</a>
+      <a href="#policy">The policy</a>
+      <a href="#what">What it does</a>
+      <a href="#why">Why</a>
+      <a href="#limits">Limits</a>
+    </aside>
+  </div>
+</div>
+
+</body>
+</html>
