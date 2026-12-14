@@ -76,6 +76,13 @@ export const PolicySchema = z.object({
         secret: z.string().min(1),
         /** Paths the connection may be used for. Empty means any path. */
         allowedPaths: z.array(z.string()).default([]),
+        /**
+         * Variables to point at the connection's local address when a tool is
+         * run through `cordon proxy`. Empty sets only `CORDON_PROXY_URL`.
+         */
+        addressVariables: z.array(z.string()).default([]),
+        /** Variable to set to the token for the run in `cordon proxy`. */
+        tokenVariable: z.string().optional(),
       })
     )
     .default({}),
