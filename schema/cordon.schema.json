@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/ProjectMorrow/cordon/main/schema/cordon.schema.json",
+  "title": "Cordon Policy",
+  "description": "Configuration schema for cordon.json, defining filesystem, network, secret, exit-record, and approval boundaries for coding agents.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema URI for editor validation and autocomplete."
+    },
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "default": 1,
+      "description": "Policy schema version. Must be 1."
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Filesystem read and write restrictions for the agent.",
+      "properties": {
+        "write": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Paths the agent is allowed to write to. Defaults to the current working directory."
+        },
+        "denyRead": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Paths the agent is forbidden from reading."
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Outbound network host restrictions and logging options.",
+      "properties": {
+        "allow": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Hostnames or patterns the agent may reach without prompting."
+        },
+        "deny": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Hostnames or patterns that are always blocked."
+        },
+        "unlisted": {
+          "type": "string",
+          "enum": ["ask", "deny"],
+          "default": "ask",
+          "description": "How to handle hosts not listed in allow or deny."
+        },
+        "allowConfiguredAgentHosts": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically allow hosts already configured in the agent's local config."
+        },
+        "logTraffic": {
+          "type": "boolean",
+          "default": true,
+          "description": "Record outbound requests and responses in traffic-log.jsonl."
+        },
+        "rememberApprovals": {
+          "type": "boolean",
+          "default": true,
+          "description": "Remember approved hosts across requests."
+        }
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "description": "Named secrets masked from the agent and injected only for listed hosts.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["env"],
+        "properties": {
+          "env": {
+            "type": "string",
+            "description": "Host environment variable name holding the real secret value."
+          },
+          "injectTo": {
+            "type": "array",
+            "items": { "type": "string" },
+            "default": [],
+            "description": "Hostnames allowed to receive the real secret value."
+          }
+        }
+      }
+    },
+    "exits": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Exit-record settings for outbound git pushes.",
+      "properties": {
+        "recordPushesTo": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Remote hostnames for which pushes require an exit record."
+        }
+      }
+    },
+    "approvals": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Interactive approval prompt settings.",
+      "properties": {
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 300,
+          "description": "Seconds to wait for a human approval decision before denying."
+        }
+      }
+    }
+  }
+}
