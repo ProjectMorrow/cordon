@@ -227,6 +227,12 @@ were sent, how many cordon refused, over what time, and which paths were used.
 | A token per run | **Done.** One token per session, presented in place of every credential. Not yet: one use only, or a set lifetime |
 | A database or other service | Not handled | Same as a tool server |
 
+**A rule that is not enforced yet.** Hosts listed under `network.shadowDeny`
+would be refused if they were in `network.deny`. They are not refused. Each
+request to one is written down, and `cordon shadow` reports how many the rule
+would have refused, and to which paths. This adds no access: a host in
+`shadowDeny` still needs to be allowed or approved like any other.
+
 ## 9. Planned: approvals for more than hosts
 
 **Not yet.** A request would wait for a person when the agent:

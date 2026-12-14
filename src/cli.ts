@@ -6,7 +6,14 @@ import { compilePolicy, describePolicy, parsePolicy } from './policy.js';
 import { run } from './launcher.js';
 import { randomUUID } from 'node:crypto';
 import { buildSnapshot, snapshotMarkdown } from './snapshot.js';
-import { connectionRules, connectionUsage, connectionUsageMarkdown, type TrafficEntry } from './exit-guard.js';
+import {
+  connectionRules,
+  connectionUsage,
+  connectionUsageMarkdown,
+  shadowFindings,
+  shadowFindingsMarkdown,
+  type TrafficEntry,
+} from './exit-guard.js';
 import { proxyRun } from './local-proxy.js';
 import { doctor, inGitRepo, initPolicy, inspectPolicy } from './inspect.js';
 import { defaultEnvFile, envFileNames, envFileValues } from './env-file.js';
@@ -26,6 +33,14 @@ function sessionDirs(): string[] {
 function latestSessionDir(): string | null {
   const dirs = sessionDirs();
   return dirs.length > 0 ? dirs[0] : null;
+}
+
+/** The lines of a session's traffic log. */
+function readTrafficLog(file: string): TrafficEntry[] {
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .filter(line => line.trim() !== '')
+    .map(line => JSON.parse(line) as TrafficEntry);
 }
 
 function loadPolicy(file: string) {
@@ -48,6 +63,8 @@ Usage:
       cordon.json in the current folder.
   cordon sessions
       List recent sessions with a one-line summary of each.
+  cordon shadow [session folder]
+      What rules that are not enforced yet would have refused.
   cordon show [session folder]
   cordon connections [session folder]
       What each connection held by cordon was used for.
@@ -256,11 +273,24 @@ async function main(): Promise<number> {
       process.stdout.write(`No traffic log in ${dir}.\n`);
       return 1;
     }
-    const entries = readFileSync(logFile, 'utf8')
-      .split('\n')
-      .filter(line => line.trim() !== '')
-      .map(line => JSON.parse(line) as TrafficEntry);
+    const entries = readTrafficLog(logFile);
     process.stdout.write(connectionUsageMarkdown(connectionUsage(entries)));
+    return 0;
+  }
+
+  if (command === 'shadow') {
+    const dir = argv[1] ? resolve(argv[1]) : latestSessionDir();
+    if (!dir) {
+      process.stdout.write('No sessions yet.\n');
+      return 0;
+    }
+    const logFile = join(dir, 'traffic-log.jsonl');
+    if (!existsSync(logFile)) {
+      process.stdout.write(`No traffic log in ${dir}.\n`);
+      return 1;
+    }
+    const entries = readTrafficLog(logFile);
+    process.stdout.write(shadowFindingsMarkdown(shadowFindings(entries)));
     return 0;
   }
 
