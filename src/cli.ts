@@ -4,8 +4,12 @@ import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { compilePolicy, describePolicy, parsePolicy } from './policy.js';
 import { run } from './launcher.js';
+import { randomUUID } from 'node:crypto';
 import { buildSnapshot, snapshotMarkdown } from './snapshot.js';
+import { connectionRules, connectionUsage, connectionUsageMarkdown, type TrafficEntry } from './exit-guard.js';
+import { proxyRun } from './local-proxy.js';
 import { doctor, inGitRepo, initPolicy, inspectPolicy } from './inspect.js';
+import { defaultEnvFile, envFileNames, envFileValues } from './env-file.js';
 import { RequestStore } from './requests.js';
 
 const sessionsRoot = join(homedir(), '.cordon', 'sessions');
@@ -45,7 +49,16 @@ Usage:
   cordon sessions
       List recent sessions with a one-line summary of each.
   cordon show [session folder]
+  cordon connections [session folder]
+      What each connection held by cordon was used for.
       Print a session's exit record: commits, messages and refused actions.
+  cordon env names
+      List the variables in the project's .env file, by name only.
+  cordon env run -- <command>
+      Run a command with the project's .env loaded. For you, not for an agent.
+  cordon proxy <connection> -- <command>
+      Run a command against a connection through a local address. The command
+      gets the address and a token, never the credential.
   cordon snapshot [session folder]
       Print one report of a session: what was asked, the commits, the hosts
       contacted, the requests made and the refused actions.
@@ -140,6 +153,84 @@ async function main(): Promise<number> {
     return 0;
   }
 
+  if (command === 'env') {
+    const action = argv[1];
+    const file = defaultEnvFile(process.cwd());
+    if (action === 'names') {
+      process.stdout.write(`${envFileNames(file).join('\n') || '(no .env file)'}\n`);
+      return 0;
+    }
+    if (action === 'run') {
+      const separator = argv.indexOf('--');
+      const commandToRun = separator >= 0 ? argv.slice(separator + 1) : [];
+      if (commandToRun.length === 0) {
+        process.stderr.write('Usage: cordon env run -- <command>\n');
+        return 1;
+      }
+      // For a program the person starts, not for an agent.
+      const { spawn } = await import('node:child_process');
+      const child = spawn(commandToRun[0], commandToRun.slice(1), {
+        cwd: process.cwd(),
+        env: { ...process.env, ...envFileValues(file) },
+        stdio: 'inherit',
+      });
+      const code: number = await new Promise(resolve => {
+        child.on('exit', status => resolve(status ?? 1));
+        child.on('error', () => resolve(1));
+      });
+      process.exit(code);
+    }
+    process.stderr.write('Usage: cordon env names  |  cordon env run -- <command>\n');
+    return 1;
+  }
+
+  if (command === 'proxy') {
+    const name = argv[1];
+    const separator = argv.indexOf('--');
+    const commandToRun = separator >= 0 ? argv.slice(separator + 1) : [];
+    if (!name || commandToRun.length === 0) {
+      process.stderr.write('Usage: cordon proxy <connection> -- <command>\n');
+      return 1;
+    }
+    const policyFile = join(process.cwd(), 'cordon.json');
+    if (!existsSync(policyFile)) {
+      process.stderr.write(`No policy file at ${policyFile}.\n`);
+      return 1;
+    }
+    const policy = parsePolicy(JSON.parse(readFileSync(policyFile, 'utf8')));
+    const connection = policy.connections[name];
+    if (!connection) {
+      process.stderr.write(`No connection named "${name}" in the policy.\n`);
+      return 1;
+    }
+    const rule = connectionRules({ [name]: connection }).get(new URL(connection.baseUrl).hostname.toLowerCase())?.[0];
+    if (!rule) {
+      process.stderr.write(`The address of "${name}" could not be read.\n`);
+      return 1;
+    }
+    const secret = process.env[connection.secret];
+    if (!secret) {
+      process.stderr.write(`The variable ${connection.secret} is not set in this terminal.\n`);
+      return 1;
+    }
+    const token = randomUUID().replace(/-/g, '');
+    process.stderr.write(
+      `[cordon] Running with a local address for "${name}". The command does not receive ${connection.secret}.\n`
+    );
+    const code = await proxyRun({
+      rule,
+      secret,
+      token,
+      addressVariables: connection.addressVariables,
+      tokenVariable: connection.tokenVariable,
+      hiddenVariables: [connection.secret],
+      command: commandToRun,
+      cwd: process.cwd(),
+      log: entry => process.stderr.write(`[cordon] ${entry.method} ${entry.path} -> ${entry.status}\n`),
+    });
+    process.exit(code);
+  }
+
   if (command === 'snapshot') {
     const dir = argv[1] ? resolve(argv[1]) : latestSessionDir();
     if (!dir) {
@@ -151,6 +242,25 @@ async function main(): Promise<number> {
       return 1;
     }
     process.stdout.write(snapshotMarkdown(buildSnapshot(dir)));
+    return 0;
+  }
+
+  if (command === 'connections') {
+    const dir = argv[1] ? resolve(argv[1]) : latestSessionDir();
+    if (!dir) {
+      process.stdout.write('No sessions yet.\n');
+      return 0;
+    }
+    const logFile = join(dir, 'traffic-log.jsonl');
+    if (!existsSync(logFile)) {
+      process.stdout.write(`No traffic log in ${dir}.\n`);
+      return 1;
+    }
+    const entries = readFileSync(logFile, 'utf8')
+      .split('\n')
+      .filter(line => line.trim() !== '')
+      .map(line => JSON.parse(line) as TrafficEntry);
+    process.stdout.write(connectionUsageMarkdown(connectionUsage(entries)));
     return 0;
   }
 

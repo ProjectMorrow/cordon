@@ -76,6 +76,13 @@ export const PolicySchema = z.object({
         secret: z.string().min(1),
         /** Paths the connection may be used for. Empty means any path. */
         allowedPaths: z.array(z.string()).default([]),
+        /**
+         * Variables to point at the connection's local address when a tool is
+         * run through `cordon proxy`. Empty sets only `CORDON_PROXY_URL`.
+         */
+        addressVariables: z.array(z.string()).default([]),
+        /** Variable to set to the token for the run in `cordon proxy`. */
+        tokenVariable: z.string().optional(),
       })
     )
     .default({}),
@@ -89,6 +96,11 @@ export const PolicySchema = z.object({
     .object({
       /** How long a request waits for a person before it is refused. */
       timeoutSeconds: z.number().int().positive().default(300),
+      /**
+       * Actions that wait for a person every time. Today only `push`: a push
+       * to a recorded git host is sent only after it is approved.
+       */
+      require: z.array(z.enum(['push'])).default([]),
     })
     .default({}),
 });
@@ -100,6 +112,9 @@ export type Policy = z.infer<typeof PolicySchema>;
  * removes the entry from the policy's own list or adds it back on purpose.
  */
 export const DEFAULT_DENY_READ = [
+  // Environment files in the project: the usual place for keys.
+  '**/.env',
+  '**/.env.*',
   '~/.ssh',
   '~/.gnupg',
   '~/.netrc',

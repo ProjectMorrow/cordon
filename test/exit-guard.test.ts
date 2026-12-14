@@ -8,6 +8,8 @@ import {
   TrafficLog,
   withTrafficLog,
   connectionRules,
+  connectionUsage,
+  connectionUsageMarkdown,
   decideBinding,
   type ConnectionRule,
 } from '../src/exit-guard.js';
@@ -239,5 +241,78 @@ describe('connections held by cordon', () => {
       new Request('https://api.github.com/user', { headers: { authorization: 'Bearer own-key' } })
     );
     expect(own.action).toBe('deny');
+  });
+});
+
+describe('approval before a push', () => {
+  const body = `001e${'a'.repeat(40)} ${'b'.repeat(40)} refs/heads/main\u0000\n0000`;
+
+  it('refuses the push when the person does not allow it, and records nothing', async () => {
+    let recorded = 0;
+    const guard = makeExitGuard({
+      hosts: ['github.com'],
+      record: async () => {
+        recorded += 1;
+        return null;
+      },
+      log: () => undefined,
+      approvePush: async () => ({ allowed: false, reason: 'A person denied the push.' }),
+    });
+    const decision = await guard(
+      new Request('https://github.com/acme/app.git/git-receive-pack', { method: 'POST', body })
+    );
+    expect(decision.action).toBe('deny');
+    expect(decision.reason).toContain('A person denied the push.');
+    expect(recorded).toBe(0);
+  });
+
+  it('lets the push through once the person allows it', async () => {
+    let recorded = 0;
+    const guard = makeExitGuard({
+      hosts: ['github.com'],
+      record: async () => {
+        recorded += 1;
+        return null;
+      },
+      log: () => undefined,
+      approvePush: async () => ({ allowed: true, reason: 'approved' }),
+    });
+    const decision = await guard(
+      new Request('https://github.com/acme/app.git/git-receive-pack', { method: 'POST', body })
+    );
+    expect(decision.action).toBe('allow');
+    expect(recorded).toBe(1);
+  });
+});
+
+describe('what each connection was used for', () => {
+  const guard = makeExitGuard({
+    hosts: [],
+    record: async () => null,
+    log: () => undefined,
+    connections: connectionRules({ github: { baseUrl: 'https://api.github.com' } }),
+    runToken: 'runtoken',
+    secretForHost: () => 'real-secret',
+  });
+
+  it('names the connection in the log, allowed or refused', async () => {
+    const lines: Parameters<TrafficLog['add']>[0][] = [];
+    const log: TrafficLog = { add: entry => lines.push(entry) } as TrafficLog;
+    const guarded = withTrafficLog(guard, log);
+    (await guarded(
+      new Request('https://api.github.com/user', { headers: { authorization: 'Bearer runtoken' } })
+    )).onResponse?.(200, {});
+    await guarded(new Request('https://api.github.com/repos', { headers: { authorization: 'Bearer own' } }));
+    (await guarded(new Request('https://example.com/other', { method: 'GET' }))).onResponse?.(200, {});
+    expect(lines.map(line => [line.connection, line.refused ? 'refused' : 'sent'])).toEqual([
+      ['github', 'sent'],
+      ['github', 'refused'],
+      [undefined, 'sent'],
+    ]);
+    const usage = connectionUsage(lines);
+    expect(usage).toHaveLength(1);
+    expect(usage[0]).toMatchObject({ name: 'github', sent: 1, refused: 1 });
+    expect(usage[0].paths.map(p => p.path)).toEqual(['/user', '/repos']);
+    expect(connectionUsageMarkdown(usage)).toContain('github: 1 request(s) sent, 1 refused');
   });
 });

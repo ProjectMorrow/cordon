@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFile
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-export type RequestKind = 'network';
+export type RequestKind = 'network' | 'push';
 
 export interface AccessRequest {
   id: string;

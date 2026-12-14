@@ -86,9 +86,12 @@ A host you approve is remembered for later sessions, and cordon says so. Hosts
 from the connections already set up in the agent are allowed without asking.
 **Done**
 
-**Not yet:** asking for more than a host. Approval for a folder, a tool or a
-single action is not built. Today a folder can only be added by editing the
-policy and starting again.
+**Done for pushes:** with `"require": ["push"]` under `approvals`, every push to
+a recorded git host waits until a person allows or refuses it, in the same way
+as a new host.
+
+**Not yet:** approval for a folder, a tool, or an action other than a push.
+Today a folder can only be added by editing the policy and starting again.
 
 ## 4. What cordon writes down
 
@@ -167,7 +170,7 @@ and a way to share one policy across several projects.
 | Approvals for hosts | Working |
 | Records of traffic and commits | Working, with the gaps listed above |
 | Credentials for every connection named in the policy | Working |
-| A tool that insists on its own key file or its own variable, pointed at cordon's local proxy | Not started |
+| A tool that insists on its own key file or its own variable, pointed at cordon's local proxy (`cordon proxy`) | Working, without the sandbox's file and program limits |
 | A token per run | Working; one-use or timed tokens not started |
 | Approvals for folders, tools and single actions | Not started |
 | One session snapshot | Working (`cordon snapshot`) |
@@ -191,12 +194,31 @@ and a way to share one policy across several projects.
 Tried with the real GitHub API: with the token, the call succeeded; with a made-up
 key, cordon refused it; with nothing, cordon added the credential.
 
-**Not yet:** tools that read a key from their own file or variable on the host.
-Those need a local proxy, where cordon gives the tool a local address and adds
-the credential on the way out. **Not yet:** a token that works once only, or for
-a set time.
+For a tool that reads a key from its own file or its own variable, `cordon proxy`
+gives the tool a local address and a token instead:
+
+```
+cordon proxy github -- <command>
+```
+
+The command gets the local address in the variables named under
+`addressVariables` (and in `CORDON_PROXY_URL`), and the token in the variable
+named under `tokenVariable` (and in `CORDON_TOKEN`). Each request to that address
+is forwarded to the service with the credential added. **Done.** Tried against
+the real GitHub API: the call with the token succeeded, and a call with a key of
+the tool's own was refused.
+
+**Known limit:** a command started with `cordon proxy` does not run inside the
+file and program limits of the sandbox. It has no credential, but it can reach
+files like any other program of yours.
+
+**Not yet:** a token that works once only, or for a set time.
 
 The aim remains that the agent never holds a credential of any kind.
+
+**What each connection was used for.** `cordon connections` reads the session's
+traffic log and shows, for each connection in the policy, how many requests
+were sent, how many cordon refused, over what time, and which paths were used.
 
 | Kind of connection | Today | Planned |
 | --- | --- | --- |
