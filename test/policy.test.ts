@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mkdtempSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -88,5 +88,23 @@ describe('cordon policy', () => {
     const text = describePolicy(parsePolicy({ network: { allow: ['api.github.com'] } }));
     expect(text).toContain('api.github.com');
     expect(text).toContain('cordon');
+  });
+});
+
+describe('credential stores stay closed', () => {
+  it('resolves the defaults against the real home folder, even when HOME points elsewhere', () => {
+    const realHome = userInfo().homedir;
+    const other = mkdtempSync(join(tmpdir(), 'cordon-home-'));
+    const saved = process.env.HOME;
+    process.env.HOME = other;
+    let engine: ReturnType<typeof compilePolicy>;
+    try {
+      engine = compilePolicy(parsePolicy({}), { cwd });
+    } finally {
+      if (saved === undefined) delete process.env.HOME;
+      else process.env.HOME = saved;
+    }
+    expect(engine.filesystem.denyRead).toContain(join(realHome, '.ssh'));
+    expect(engine.filesystem.denyRead).toContain(join(other, '.ssh'));
   });
 });
