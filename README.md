@@ -274,8 +274,10 @@ We'd rather you hear it here than find it in production.
    ([#64](https://github.com/ProjectMorrow/cordon/issues/64),
    [#63](https://github.com/ProjectMorrow/cordon/issues/63)).
 2. **Tool gateway.** Agents reach MCP servers and APIs through cordon, which
-   holds the real credentials and hands the agent a one-time token scoped to a
-   single call ([#51](https://github.com/ProjectMorrow/cordon/issues/51),
+   holds the real credentials and hands the agent a token in place of them.
+   Done for services named in the policy and for tools started through
+   `cordon proxy`. Still to build: a token that works for one call only, and
+   credentials for tool servers the agent configures on its own ([#51](https://github.com/ProjectMorrow/cordon/issues/51),
    [#52](https://github.com/ProjectMorrow/cordon/issues/52),
    [#54](https://github.com/ProjectMorrow/cordon/issues/54)).
 3. **Session snapshots.** One file per session: what you asked, every tool call
