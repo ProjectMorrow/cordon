@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" width="1200" height="700" role="img" aria-labelledby="t d">
+  <title id="t">The cordon stack</title>
+  <desc id="d">From top to bottom: agents; the tool gateway (planned); cordon core with the policy, network proxy, secret placeholders and approvals; records; the enforcement engine; the host operating system. Solid boxes work today, dashed boxes are on the roadmap.</desc>
+  <defs>
+    <style>
+      .card{fill:#111c33;stroke:#3a4f78;stroke-width:2}
+      .core{fill:#10224a;stroke:#60a5fa;stroke-width:2.5}
+      .plan{fill:#05080f;stroke:#3a4f78;stroke-width:2;stroke-dasharray:9 6}
+      .base{fill:#1a2133;stroke:#3a4f78;stroke-width:2}
+      .t{font:600 19px ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:#eaf1fb}
+      .k{font:600 13px ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:#60a5fa;letter-spacing:.08em}
+      .s{font:15px ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:#9fb0c8}
+      .m{font:14px ui-monospace,SFMono-Regular,Menlo,monospace;fill:#eaf1fb}
+      .cap{font:italic 15px ui-sans-serif,system-ui,sans-serif;fill:#9fb0c8}
+    </style>
+  </defs>
+  <rect width="1200" height="700" fill="#05080f"/>
+
+  <!-- layer labels -->
+  <text class="k" x="40" y="78">AGENTS</text>
+  <text class="k" x="40" y="182">TOOLS</text>
+  <text class="k" x="40" y="300">CORDON</text>
+  <text class="k" x="40" y="440">RECORDS</text>
+  <text class="k" x="40" y="540">ENGINE</text>
+  <text class="k" x="40" y="628">HOST</text>
+
+  <!-- agents -->
+  <g>
+    <rect class="card" x="180" y="40" width="230" height="64" rx="10"/><text class="m" x="200" y="78">Claude Code</text>
+    <rect class="card" x="425" y="40" width="230" height="64" rx="10"/><text class="m" x="445" y="78">Codex</text>
+    <rect class="card" x="670" y="40" width="230" height="64" rx="10"/><text class="m" x="690" y="78">Gemini CLI</text>
+    <rect class="card" x="915" y="40" width="245" height="64" rx="10"/><text class="m" x="935" y="78">any command</text>
+  </g>
+
+  <!-- tool gateway (planned) -->
+  <rect class="plan" x="180" y="140" width="980" height="72" rx="10"/>
+  <text class="t" x="200" y="172">Tool gateway</text>
+  <text class="s" x="200" y="196">MCP servers and APIs through cordon: real credentials stay here, the agent gets a one-call token</text>
+
+  <!-- core -->
+  <rect class="core" x="180" y="246" width="980" height="146" rx="12"/>
+  <rect class="card" x="200" y="300" width="225" height="74" rx="8"/><text class="t" x="216" y="330">Policy</text><text class="m" x="216" y="356">cordon.json</text>
+  <rect class="card" x="440" y="300" width="225" height="74" rx="8"/><text class="t" x="456" y="330">Network proxy</text><text class="m" x="456" y="356">allow · ask · deny</text>
+  <rect class="card" x="680" y="300" width="225" height="74" rx="8"/><text class="t" x="696" y="330">Secrets</text><text class="m" x="696" y="356">placeholder → real</text>
+  <rect class="card" x="920" y="300" width="220" height="74" rx="8"/><text class="t" x="936" y="330">Approvals</text><text class="m" x="936" y="356">cordon approve</text>
+  <text class="s" x="200" y="282">the part that is cordon: rules decide, the agent cannot edit them</text>
+
+  <!-- records -->
+  <rect class="card" x="180" y="414" width="300" height="56" rx="10"/><text class="m" x="200" y="448">traffic &amp; block logs</text>
+  <rect class="card" x="495" y="414" width="300" height="56" rx="10"/><text class="m" x="515" y="448">exit records on commits</text>
+  <rect class="plan" x="810" y="414" width="350" height="56" rx="10"/><text class="m" x="830" y="448">session snapshots</text>
+
+  <!-- engine -->
+  <rect class="card" x="180" y="504" width="475" height="64" rx="10"/>
+  <text class="t" x="200" y="532">OS sandbox layer</text>
+  <text class="s" x="200" y="556">today: Anthropic's open-source Sandbox Runtime</text>
+  <rect class="plan" x="670" y="504" width="490" height="64" rx="10"/>
+  <text class="t" x="690" y="532">cordon's own engine</text>
+  <text class="s" x="690" y="556">Landlock · seccomp · every refusal logged</text>
+
+  <!-- host -->
+  <rect class="base" x="180" y="594" width="980" height="56" rx="10"/>
+  <text class="m" x="200" y="628">macOS (Seatbelt)  ·  Linux (bubblewrap)  ·  Windows later</text>
+
+  <!-- legend -->
+  <rect class="card" x="40" y="666" width="22" height="16" rx="3"/><text class="s" x="70" y="680">works today</text>
+  <rect class="plan" x="180" y="666" width="22" height="16" rx="3"/><text class="s" x="210" y="680">on the roadmap</text>
+  <text class="cap" x="840" y="680">Fig. 4  The cordon stack.</text>
+</svg>
