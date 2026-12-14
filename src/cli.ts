@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { compilePolicy, describePolicy, parsePolicy } from './policy.js';
 import { run } from './launcher.js';
+import { buildSnapshot, snapshotMarkdown } from './snapshot.js';
 import { doctor, inGitRepo, initPolicy, inspectPolicy } from './inspect.js';
 import { RequestStore } from './requests.js';
 
@@ -45,6 +46,9 @@ Usage:
       List recent sessions with a one-line summary of each.
   cordon show [session folder]
       Print a session's exit record: commits, messages and refused actions.
+  cordon snapshot [session folder]
+      Print one report of a session: what was asked, the commits, the hosts
+      contacted, the requests made and the refused actions.
   cordon requests [session folder]
       List requests for extra access. Defaults to the latest session.
   cordon approve <id> | cordon deny <id>
@@ -133,6 +137,20 @@ async function main(): Promise<number> {
         : 'no exit record';
       process.stdout.write(`${name}  ${summary}\n`);
     }
+    return 0;
+  }
+
+  if (command === 'snapshot') {
+    const dir = argv[1] ? resolve(argv[1]) : latestSessionDir();
+    if (!dir) {
+      process.stdout.write('No sessions yet.\n');
+      return 0;
+    }
+    if (!existsSync(dir)) {
+      process.stderr.write(`No session folder at ${dir}.\n`);
+      return 1;
+    }
+    process.stdout.write(snapshotMarkdown(buildSnapshot(dir)));
     return 0;
   }
 

@@ -208,11 +208,8 @@ so it can explain a refusal instead of retrying blindly.
 </p>
 
 **Under the hood.** cordon's policy, network proxy, secret placeholders,
-approvals, logs and exit records are cordon's own code. The operating-system
-layer (macOS Seatbelt, Linux bubblewrap) is driven today through Anthropic's
-open-source [Sandbox Runtime](https://github.com/anthropics/sandbox-runtime).
-Replacing it with cordon's own engine is the first item on the
-[roadmap](#roadmap), and the best place to help.
+approvals, logs and exit records are cordon's own code. Third-party packages
+and their licences are listed in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
 ## What does not work yet
 
@@ -268,7 +265,6 @@ Design notes and the survey of existing tools are in
 | Tool | What it does | How cordon differs |
 | --- | --- | --- |
 | Built-in sandboxes (Claude Code, Codex, Gemini CLI, Cursor) | Limits for one vendor's agent | One policy for any agent; the agent can't ask its way out |
-| [Sandbox Runtime](https://github.com/anthropics/sandbox-runtime) | Wraps a command in file and network limits | cordon adds the policy file, approvals, secret placeholders and exit records on top |
 | [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/security) | Runs agents in a small VM with credential injection | No VM per agent; a launcher on the machine you already use |
 | [ai-jail](https://github.com/akitaonrails/ai-jail) | OS sandbox for agents | Adds policy-as-code, approvals and records |
 
