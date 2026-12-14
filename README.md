@@ -114,6 +114,14 @@ cordon show          # the latest exit record: commits, messages, refused action
   policy instead, so they stay on the host.
 - Windows support has not been tested.
 - Some sites fail certificate checks inside the boundary, even when allowed.
+## See it
+
+![cordon in use: set up a policy, run inside the boundary, approve a host, read the record](docs/demo/cordon-demo.gif)
+
+A 21-second demo with sound-free captions: [MP4](docs/demo/cordon-demo.mp4). It
+is drawn from the output of real commands, so it shows exactly what cordon
+prints.
+
 ## Why
 
 Two things are missing from the tools we use every day.

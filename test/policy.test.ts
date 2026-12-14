@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { homedir, userInfo } from 'node:os';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -19,6 +19,10 @@ describe('cordon policy', () => {
     const engine = compilePolicy(policy, { cwd });
     expect(engine.filesystem.allowWrite).toEqual([resolve(cwd)]);
     expect(engine.filesystem.denyRead).toContain(resolve(homedir(), '.ssh'));
+    // Every common place that holds a credential is closed by default.
+    for (const place of ['.aws', '.azure', '.config/gh', '.kube', '.docker/config.json', '.git-credentials']) {
+      expect(engine.filesystem.denyRead).toContain(resolve(homedir(), place));
+    }
     // Nothing may reach a host that is not listed.
     expect(engine.network.strictAllowlist).toBe(false);
     expect(engine.network.allowedDomains).toContain('api.anthropic.com');
@@ -84,5 +88,29 @@ describe('cordon policy', () => {
     const text = describePolicy(parsePolicy({ network: { allow: ['api.github.com'] } }));
     expect(text).toContain('api.github.com');
     expect(text).toContain('cordon');
+  });
+});
+
+describe('credential stores stay closed', () => {
+  it('protects the real home folder and whatever folder the environment calls home', () => {
+    // Windows reads the home folder from USERPROFILE; other systems from HOME.
+    const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    const other = mkdtempSync(join(tmpdir(), 'cordon-home-'));
+    process.env.HOME = other;
+    process.env.USERPROFILE = other;
+    let engine: ReturnType<typeof compilePolicy>;
+    let envHome: string;
+    try {
+      envHome = homedir();
+      engine = compilePolicy(parsePolicy({}), { cwd });
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+    const list = engine.filesystem.denyRead.map(path => path.toLowerCase());
+    expect(list).toContain(join(userInfo().homedir, '.ssh').toLowerCase());
+    expect(list).toContain(join(envHome, '.ssh').toLowerCase());
   });
 });
