@@ -114,6 +114,10 @@ A host that isn't listed pauses until a person decides. No answer in five
 minutes means no. Hosts in `network.deny` are refused even if someone approves.
 Approved hosts are remembered, so you're asked once.
 
+To see what a `deny` rule would do before you turn it on, list its hosts under
+`network.shadowDeny`. Nothing is refused, and `cordon shadow` shows what would
+have been.
+
 With `"require": ["push"]` under `approvals`, every push waits for a person in
 the same way.
 
@@ -179,6 +183,7 @@ belong to no agent's vendor.
 | `files.denyRead` | `[]` | Extra folders the agent may never read, on top of the credential stores locked by default. |
 | `network.allow` | `[]` | Hosts the agent may reach without asking. |
 | `network.deny` | `[]` | Hosts that are always refused, even if a person approves. |
+| `network.shadowDeny` | `[]` | Hosts that would be refused if they were in `network.deny`. They are not refused; `cordon shadow` reports what the rule would have refused. |
 | `network.unlisted` | `"ask"` | `ask` pauses an unknown host until a person decides; `deny` refuses it at once. |
 | `network.allowConfiguredAgentHosts` | `true` | Allow the hosts of connections already set up in the agent, such as its tool servers. |
 | `network.logTraffic` | `true` | Write one line for every request that leaves, allowed or refused. |
@@ -210,6 +215,7 @@ autocomplete. Anything the policy doesn't allow is denied.
 | `cordon approve <id>` / `cordon deny <id>` | Decides one request. `--all` decides every pending one. |
 | `cordon sessions` | Lists recent sessions, one line each. |
 | `cordon show [session]` | Shows an exit record: commits, your messages, refused actions. |
+| `cordon shadow [session]` | What hosts in `network.shadowDeny` would have been refused, had the rule been on. |
 | `cordon connections [session]` | What each connection was used for: requests sent, refused, paths. |
 | `cordon snapshot [session]` | One page on a session: what was asked, what happened. |
 | `cordon proxy <connection> -- <command>` | Runs a tool against a connection through a local address. It gets a token, never the credential. |

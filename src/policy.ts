@@ -31,6 +31,12 @@ export const PolicySchema = z.object({
        */
       unlisted: z.enum(['ask', 'deny']).default('ask'),
       /**
+       * Hosts that would be refused if they were in `deny`. They are not
+       * refused. Each request to one is written down as one that a rule would
+       * have refused, so a new rule can be read before it is enforced.
+       */
+      shadowDeny: z.array(z.string()).default([]),
+      /**
        * Hosts of the connections already configured in the agent's own setup
        * are allowed without asking. They were set up by the person using the
        * agent, and asking for each one on every run made sessions unusable.

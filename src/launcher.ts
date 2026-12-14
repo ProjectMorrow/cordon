@@ -150,6 +150,7 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
     };
   }
   const runToken = randomUUID().replace(/-/g, '');
+  guardOptions.shadowDeny = policy.network.shadowDeny;
   guardOptions.connections = connectionRules(policy.connections);
   guardOptions.runToken = runToken;
   if (Object.keys(policy.connections).length > 0) {
@@ -171,6 +172,7 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
   if (
     policy.exits.recordPushesTo.length > 0 ||
     policy.network.logTraffic ||
+    policy.network.shadowDeny.length > 0 ||
     Object.keys(policy.connections).length > 0
   ) {
     // Every request is read and written down. Pushes are recorded first.

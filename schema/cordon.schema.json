@@ -48,6 +48,12 @@
           "items": { "type": "string" },
           "description": "Hostnames or patterns that are always blocked."
         },
+        "shadowDeny": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Hosts that would be refused if they were in deny. They are not refused; each request to one is logged, and cordon shadow reports what the rule would have refused."
+        },
         "unlisted": {
           "type": "string",
           "enum": ["ask", "deny"],
@@ -103,6 +109,12 @@
           "description": "Remote hostnames for which pushes require an exit record."
         }
       }
+    },
+    "shadowDeny": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "Hosts that would be refused if they were in deny. They are not refused; each request to one is logged, and cordon shadow reports what the rule would have refused."
     },
     "connections": {
       "type": "object",

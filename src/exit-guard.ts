@@ -82,6 +82,11 @@ export interface ExitGuardOptions {
   connections?: Map<string, ConnectionRule[]>;
   /** The token for this run, which the agent presents in place of a credential. */
   runToken?: string;
+  /**
+   * Hosts listed in `network.shadowDeny`. Requests to them go through, and are
+   * written down as ones the rule would have refused.
+   */
+  shadowDeny?: string[];
   /** Asks a person before a push is sent. Absent means no approval is needed. */
   approvePush?: () => Promise<{ allowed: boolean; reason: string }>;
 }
@@ -103,10 +108,11 @@ export function makeExitGuard(options: ExitGuardOptions) {
     return { action: 'allow', removeHeaders: ['authorization'], setHeaders: [['Authorization', restored]] };
   };
 
+  const shadowDeny = new Set((options.shadowDeny ?? []).map(host => host.toLowerCase()));
   const rules = options.connections ?? new Map<string, ConnectionRule[]>();
   const runToken = options.runToken ?? '';
 
-  return async (request: Request): Promise<RequestDecision> => {
+  const decide = async (request: Request): Promise<RequestDecision> => {
     const url = new URL(request.url);
     const host = url.hostname.toLowerCase();
 
@@ -127,7 +133,7 @@ export function makeExitGuard(options: ExitGuardOptions) {
         realSecret: secretForHost(host),
       });
       // The connection's name is kept on the decision so the log shows it.
-      type Tagged = RequestDecision & { connection?: string };
+      type Tagged = RequestDecision & { connection?: string; shadow?: string };
       const tagged: Tagged =
         decision === null
           ? { action: 'allow', connection: rule.name }
@@ -169,6 +175,14 @@ export function makeExitGuard(options: ExitGuardOptions) {
     options.log({ at: new Date().toISOString(), host, commits: shas, recordId: record?.id });
     return restore ?? { action: 'allow' };
   };
+
+  return async (request: Request): Promise<RequestDecision> => {
+    const decision = await decide(request);
+    const host = new URL(request.url).hostname.toLowerCase();
+    if (!shadowDeny.has(host)) return decision;
+    // Kept on the decision so the log shows what the rule would have refused.
+    return { ...decision, shadow: 'network.deny' } as RequestDecision;
+  };
 }
 
 /** One line per push, kept outside the sandbox. */
@@ -191,6 +205,8 @@ export interface TrafficEntry {
   path: string;
   status?: number;
   refused?: string;
+  /** The rule that would have refused this request, when it is not yet enforced. */
+  shadow?: string;
   /** The name of the connection in the policy, when the request went to one. */
   connection?: string;
 }
@@ -231,8 +247,9 @@ export function withTrafficLog(
       log.add({ ...entry, refused: reason });
       throw error;
     }
-    const tagged = decision as RequestDecision & { connection?: string };
+    const tagged = decision as RequestDecision & { connection?: string; shadow?: string };
     if (tagged.connection) entry.connection = tagged.connection;
+    if (tagged.shadow) entry.shadow = tagged.shadow;
     if (decision.action === 'deny') {
       log.add({ ...entry, refused: decision.reason ?? 'refused' });
       return decision;
@@ -375,6 +392,47 @@ export function connectionUsageMarkdown(usage: ConnectionUsage[]): string {
         ]
           .filter(Boolean)
           .join('\n')
+    )
+    .join('\n\n');
+}
+
+export interface ShadowFinding {
+  /** The rule that is not yet enforced. */
+  rule: string;
+  host: string;
+  /** Requests that rule would have refused. */
+  count: number;
+  paths: string[];
+}
+
+/** What rules that are not enforced yet would have refused. */
+export function shadowFindings(entries: TrafficEntry[]): ShadowFinding[] {
+  const findings = new Map<string, ShadowFinding>();
+  for (const entry of entries) {
+    if (!entry.shadow) continue;
+    const key = `${entry.shadow}:${entry.host}`;
+    const finding = findings.get(key) ?? { rule: entry.shadow, host: entry.host, count: 0, paths: [] };
+    finding.count += 1;
+    if (entry.refused) continue;
+    if (!finding.paths.includes(entry.path)) finding.paths.push(entry.path);
+    findings.set(key, finding);
+  }
+  return [...findings.values()];
+}
+
+export function shadowFindingsMarkdown(findings: ShadowFinding[]): string {
+  if (findings.length === 0) {
+    return 'No request in this session would have been refused by a rule that is not enforced yet.\n';
+  }
+  return findings
+    .map(f =>
+      [
+        `${f.rule} would have refused ${f.count} request(s) to ${f.host}`,
+        ...f.paths.slice(0, 10).map(path => `  ${path}`),
+        f.paths.length > 10 ? `  ... and ${f.paths.length - 10} more path(s)` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
     )
     .join('\n\n');
 }

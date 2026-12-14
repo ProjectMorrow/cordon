@@ -50,6 +50,11 @@ export function inspectPolicy(file: string, cwd: string): string[] {
       : 'Connections cordon holds the credential for: none'
   );
   lines.push(
+    policy.network.shadowDeny.length > 0
+      ? `Hosts a rule would refuse, but does not yet: ${policy.network.shadowDeny.join(', ')}`
+      : 'Hosts a rule would refuse, but does not yet: none'
+  );
+  lines.push(
     policy.exits.recordPushesTo.length > 0
       ? `Pushes recorded before leaving: ${policy.exits.recordPushesTo.join(', ')}`
       : 'Pushes recorded before leaving: none'
