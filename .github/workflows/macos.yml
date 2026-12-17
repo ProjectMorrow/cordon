@@ -1,0 +1,28 @@
+name: macOS boundary check
+
+# Runs a command inside the boundary on macOS. It is kept apart from ci.yml
+# because a macOS job that waits a day for a runner and is then cancelled
+# would mark every push and pull request as failed.
+on:
+  workflow_dispatch:
+  schedule:
+    # Every Monday at 06:00 UTC.
+    - cron: '0 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  sandbox-smoke:
+    name: Run a command inside the boundary (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node dist/cli.js check cordon.example.json
+      - run: npm run test:live
