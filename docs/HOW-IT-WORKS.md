@@ -141,9 +141,13 @@ for the commits in it. **Done** Tried with a real push to GitHub: the push
 waited for a person, went through after approval, and its record listed the
 pushed commit, including one made before the session started.
 
-**Not yet:** sending the full record to GitHub, so that someone reading a
-pull request sees what was asked and what happened. The record stays on your
-machine today. The notes are on your machine too, until `git push origin
+**Done, by hand:** `cordon attach <pull request>` posts a session's record as
+a comment on a pull request. It shows the record first and asks before posting,
+because the comment carries your messages to anyone who can see the pull
+request. Your home folder is written as `~` in it. It is posted under your own
+GitHub login.
+
+**Not yet:** doing this for every pull request without being asked. The notes are on your machine too, until `git push origin
 refs/notes/cordon` is run; GitHub's website does not show notes.
 
 ## 7. The configuration file
