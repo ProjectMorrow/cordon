@@ -18,6 +18,8 @@ import { proxyRun } from './local-proxy.js';
 import { doctor, inGitRepo, initPolicy, inspectPolicy } from './inspect.js';
 import { defaultEnvFile, envFileNames, envFileValues } from './env-file.js';
 import { RequestStore } from './requests.js';
+import { attachRecord, canAsk, forPosting, isYes } from './attach.js';
+import { createInterface } from 'node:readline/promises';
 
 const sessionsRoot = join(homedir(), '.cordon', 'sessions');
 
@@ -63,6 +65,8 @@ Usage:
       cordon.json in the current folder.
   cordon sessions
       List recent sessions with a one-line summary of each.
+  cordon attach <pull request> [session folder]
+      Posts the record of a session as a comment on a pull request. Asks first.
   cordon shadow [session folder]
       What rules that are not enforced yet would have refused.
   cordon show [session folder]
@@ -292,6 +296,53 @@ async function main(): Promise<number> {
     const entries = readTrafficLog(logFile);
     process.stdout.write(shadowFindingsMarkdown(shadowFindings(entries)));
     return 0;
+  }
+
+  if (command === 'attach') {
+    const pullRequest = argv[1];
+    const yes = argv.includes('--yes');
+    const positional: string[] = [];
+    let repo: string | undefined;
+    for (let index = 2; index < argv.length; index += 1) {
+      if (argv[index] === '--repo') repo = argv[++index];
+      else if (argv[index] !== '--yes') positional.push(argv[index]);
+    }
+    if (!pullRequest || pullRequest.startsWith('-')) {
+      process.stderr.write('Usage: cordon attach <pull request> [session folder] [--repo owner/repository] [--yes]\n');
+      return 1;
+    }
+    const dir = positional.length > 0 ? resolve(positional[0]) : latestSessionDir();
+    if (!dir) {
+      process.stderr.write('No sessions yet.\n');
+      return 1;
+    }
+    if (!existsSync(dir)) {
+      process.stderr.write(`No session folder at ${dir}.\n`);
+      return 1;
+    }
+    const body = forPosting(snapshotMarkdown(buildSnapshot(dir)), homedir());
+    process.stdout.write(`${body}\n`);
+    if (!yes) {
+      if (!canAsk()) {
+        process.stderr.write('Not posted. Run this in a terminal, where you can confirm, or pass --yes.\n');
+        return 1;
+      }
+      const answer = await createInterface({ input: process.stdin, output: process.stderr }).question(
+        `Post this as a comment on pull request ${pullRequest}? It shows your messages to anyone who can see the pull request. [y/N] `
+      );
+      if (!isYes(answer)) {
+        process.stderr.write('Not posted.\n');
+        return 1;
+      }
+    }
+    try {
+      const { url } = await attachRecord({ pullRequest, repo, body, cwd: process.cwd() });
+      process.stdout.write(url ? `Posted: ${url}\n` : 'Posted.\n');
+      return 0;
+    } catch (error) {
+      process.stderr.write(`Not posted: ${error instanceof Error ? error.message : String(error)}\n`);
+      return 1;
+    }
   }
 
   if (command === 'show') {

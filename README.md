@@ -215,6 +215,7 @@ autocomplete. Anything the policy doesn't allow is denied.
 | `cordon approve <id>` / `cordon deny <id>` | Decides one request. `--all` decides every pending one. |
 | `cordon sessions` | Lists recent sessions, one line each. |
 | `cordon show [session]` | Shows an exit record: commits, your messages, refused actions. |
+| `cordon attach <pull request> [session]` | Posts a session's record as a comment on a pull request, after showing it and asking. |
 | `cordon shadow [session]` | What hosts in `network.shadowDeny` would have been refused, had the rule been on. |
 | `cordon connections [session]` | What each connection was used for: requests sent, refused, paths. |
 | `cordon snapshot [session]` | One page on a session: what was asked, what happened. |
