@@ -15,6 +15,7 @@ import {
   type TrafficEntry,
 } from './exit-guard.js';
 import { proxyRun } from './local-proxy.js';
+import { secretNames, takeSecrets } from './secrets.js';
 import { doctor, inGitRepo, initPolicy, inspectPolicy } from './inspect.js';
 import { defaultEnvFile, envFileNames, envFileValues } from './env-file.js';
 import { RequestStore } from './requests.js';
@@ -229,7 +230,8 @@ async function main(): Promise<number> {
       process.stderr.write(`The address of "${name}" could not be read.\n`);
       return 1;
     }
-    const secret = process.env[connection.secret];
+    const heldSecrets = takeSecrets(secretNames(policy));
+    const secret = heldSecrets.get(connection.secret);
     if (!secret) {
       process.stderr.write(`The variable ${connection.secret} is not set in this terminal.\n`);
       return 1;
@@ -244,7 +246,7 @@ async function main(): Promise<number> {
       token,
       addressVariables: connection.addressVariables,
       tokenVariable: connection.tokenVariable,
-      hiddenVariables: [connection.secret],
+      hiddenVariables: secretNames(policy),
       command: commandToRun,
       cwd: process.cwd(),
       log: entry => process.stderr.write(`[cordon] ${entry.method} ${entry.path} -> ${entry.status}\n`),
