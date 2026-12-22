@@ -113,6 +113,7 @@ export async function proxyRun(input: {
   cwd: string;
   log?: ProxyOptions['log'];
 }): Promise<number> {
+  for (const name of input.hiddenVariables) delete process.env[name];
   const proxy = await startLocalProxy({ rule: input.rule, secret: input.secret, token: input.token, log: input.log });
   const env: Record<string, string | undefined> = { ...process.env };
   for (const name of input.hiddenVariables) delete env[name];

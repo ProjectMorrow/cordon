@@ -37,12 +37,16 @@ function writePolicy(dir: string, policy: unknown): void {
  * Start cordon and wait for it to finish. If it never does, stop it after
  * 45 seconds and return what it printed, so a hang can be read about.
  */
-function runIn(dir: string, script: string): Promise<{ status: number | null; output: string; killed: boolean }> {
+function runIn(
+  dir: string,
+  script: string,
+  env: Record<string, string> = {}
+): Promise<{ status: number | null; output: string; killed: boolean }> {
   return new Promise(resolve => {
     const child = spawn(
       process.execPath,
       [cli, 'run', '--policy', join(dir, 'cordon.json'), '--', '/bin/sh', '-c', script],
-      { cwd: dir, env: { ...process.env, HOME: homedir() } }
+      { cwd: dir, env: { ...process.env, HOME: homedir(), ...env } }
     );
     let output = '';
     let killed = false;
@@ -106,6 +110,60 @@ describe.skipIf(!live)('a command inside the boundary', () => {
       expect(session).toBeTruthy();
       expect(existsSync(join(session!, 'block-log.jsonl'))).toBe(true);
       expect(readFileSync(join(session!, 'block-log.jsonl'), 'utf8')).toContain('example.com');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not expose real secret values in any process environment', async () => {
+    const dir = project({
+      files: { write: ['./src'] },
+      network: {
+        allow: ['api.example.com'],
+        unlisted: 'deny',
+        allowConfiguredAgentHosts: false,
+        rememberApprovals: false,
+      },
+      secrets: {
+        POLICY_CANARY: { env: 'POLICY_CANARY', injectTo: ['api.example.com'] },
+      },
+      connections: {
+        example: { baseUrl: 'https://api.example.com', secret: 'CONNECTION_CANARY' },
+      },
+      exits: { recordPushesTo: [] },
+    });
+    const script = [
+      "policy='policy-canary''-82-live'",
+      "connection='connection-canary''-82-live'",
+      'case "$POLICY_CANARY" in',
+      '  "") echo policy=absent ;;',
+      '  "$policy") echo policy=real ;;',
+      '  fake_value_*) echo policy=placeholder ;;',
+      '  *) echo policy=other ;;',
+      'esac',
+      'if [ -z "$CONNECTION_CANARY" ]; then echo connection=absent; else echo connection=present; fi',
+      'leaks=0',
+      'for file in /proc/[0-9]*/environ; do',
+      '  [ -r "$file" ] || continue',
+      '  if tr "\\0" "\\n" <"$file" 2>/dev/null | grep -qx "POLICY_CANARY=$policy"; then leaks=$((leaks + 1)); fi',
+      '  if tr "\\0" "\\n" <"$file" 2>/dev/null | grep -qx "CONNECTION_CANARY=$connection"; then leaks=$((leaks + 1)); fi',
+      'done',
+      'echo "proc-leaks=$leaks"',
+      'listing=$(ps eww -axo pid=,command= 2>/dev/null)',
+      'case "$listing" in *"POLICY_CANARY=$policy"*) echo ps-policy=real ;; *) echo ps-policy=absent ;; esac',
+      'case "$listing" in *"CONNECTION_CANARY=$connection"*) echo ps-connection=real ;; *) echo ps-connection=absent ;; esac',
+    ].join('\n');
+    try {
+      const result = await runIn(dir, script, {
+        POLICY_CANARY: 'policy-canary-82-live',
+        CONNECTION_CANARY: 'connection-canary-82-live',
+      });
+      expect(result.killed, result.output).toBe(false);
+      expect(result.output).toContain('policy=placeholder');
+      expect(result.output).toContain('connection=absent');
+      expect(result.output).toContain('proc-leaks=0');
+      expect(result.output).toContain('ps-policy=absent');
+      expect(result.output).toContain('ps-connection=absent');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
