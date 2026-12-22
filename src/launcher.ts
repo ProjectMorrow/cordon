@@ -24,6 +24,13 @@ import {
   recordIdFor,
   withTrafficLog,
 } from './exit-guard.js';
+import {
+  registerAwsPair,
+  registerPlaceholders,
+  secretForHost,
+  secretNames,
+  takeSecrets,
+} from './secrets.js';
 
 export interface RunOptions {
   /** Only tests set this. It stands in for the user's home folder. */
@@ -64,6 +71,7 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
   const policyText = await import('node:fs/promises')
     .then(fs => fs.readFile(options.policyFile, 'utf8'));
   const policy = parsePolicy(JSON.parse(policyText));
+  const heldSecrets = takeSecrets(secretNames(policy));
   const engineConfig = compilePolicy(policy, {
     cwd: options.cwd,
     command: options.command,
@@ -129,17 +137,7 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
     hosts: policy.exits.recordPushesTo,
     record: writeRecord,
     log: exit => exitLog.add(exit),
-    secretForHost: host => {
-      // A connection's credential comes first: it is the one cordon holds.
-      const rule = (connectionRules(policy.connections).get(host) ?? [])[0];
-      if (rule) return process.env[policy.connections[rule.name].secret] || undefined;
-      // Only when exactly one secret in the policy is allowed for this host.
-      const matching = Object.values(policy.secrets).filter(secret =>
-        secret.injectTo.some(allowed => allowed.toLowerCase() === host)
-      );
-      if (matching.length !== 1) return undefined;
-      return process.env[matching[0].env] || undefined;
-    },
+    secretForHost: secretForHost(policy, heldSecrets),
   };
   if (policy.approvals.require.includes('push')) {
     guardOptions.approvePush = async () => {
@@ -239,6 +237,20 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
     return { allow: false as const, reason: `cordon: ${decision.reason}` };
   }, true);
 
+  // The real values were taken out of the environment before the engine
+  // started, so register their placeholders from memory. The engine would
+  // otherwise look for the values in the environment when wrapping.
+  const placeholders = registerPlaceholders(
+    policy,
+    heldSecrets,
+    SandboxManager.getSentinelRegistry()
+  );
+  registerAwsPair(
+    policy,
+    heldSecrets,
+    placeholders,
+    SandboxManager.getAwsPairRegistry()
+  );
 
   const commandId = randomUUID();
   const wrapped = await SandboxManager.wrapWithSandboxArgv(
@@ -253,14 +265,17 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
   process.stderr.write(`[cordon] Session folder: ${sessionDir}\n`);
   process.stderr.write(`[cordon] Policy in force:\n${context.replace(/^/gm, '          ')}\n\n`);
 
+  const childEnv: Record<string, string | undefined> = { ...wrapped.env };
+  for (const name of secretNames(policy)) delete childEnv[name];
   const child = spawn(wrapped.argv[0], wrapped.argv.slice(1), {
     cwd: options.cwd,
     env: {
-      ...wrapped.env,
+      ...childEnv,
       CORDON: '1',
       CORDON_SESSION_DIR: sessionDir,
       CORDON_CONTEXT: context,
       CORDON_TOKEN: runToken,
+      ...Object.fromEntries(placeholders),
     },
     stdio: 'inherit',
   });

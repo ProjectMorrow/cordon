@@ -302,15 +302,21 @@ export function compilePolicy(
   const agentHosts = agent ? (AGENT_HOSTS[agent] ?? []) : [];
 
   const credentials: NonNullable<SandboxRuntimeConfig['credentials']> = {};
-  const secretNames = Object.keys(policy.secrets);
-  if (secretNames.length > 0) {
-    credentials.envVars = secretNames.map(name => ({
-      name: policy.secrets[name].env,
-      mode: 'mask',
-      injectHosts: policy.secrets[name].injectTo,
-    }));
-    credentials.allowPlaintextInject = true;
-  }
+  const maskedNames = new Set(Object.values(policy.secrets).map(secret => secret.env));
+  const envVars: NonNullable<SandboxRuntimeConfig['credentials']>['envVars'] = [
+    ...Object.values(policy.secrets).map(secret => ({
+      name: secret.env,
+      mode: 'mask' as const,
+      injectHosts: secret.injectTo,
+    })),
+    // A connection credential is never handed to the agent, not even as a
+    // placeholder. The agent presents the token for the run instead.
+    ...[...new Set(Object.values(policy.connections).map(connection => connection.secret))]
+      .filter(name => !maskedNames.has(name))
+      .map(name => ({ name, mode: 'deny' as const })),
+  ];
+  if (envVars.length > 0) credentials.envVars = envVars;
+  if (maskedNames.size > 0) credentials.allowPlaintextInject = true;
 
   return {
     filesystem: {

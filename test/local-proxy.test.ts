@@ -83,6 +83,6 @@ describe('local proxy', () => {
     // Without an address-to-service mapping the call cannot reach the local
     // stand-in, so this checks only what the command was given.
     expect(code).toBe(0);
-    delete process.env.STRIPE_SECRET;
+    expect(process.env.STRIPE_SECRET).toBeUndefined();
   });
 });

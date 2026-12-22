@@ -95,6 +95,15 @@ agent sees a placeholder. The real value is added on your machine, only to
 requests for the hosts you named. A leaked environment, log or prompt leaks
 nothing.
 
+When a session or `cordon proxy` command starts, cordon reads each named
+value once, keeps it in memory, and removes it from cordon's own environment
+before starting the sandbox engine or the command. The shell you launched
+cordon from still holds the value, and removing it from cordon's environment
+cannot rewrite the environment cordon was started with, which a privileged
+process may still be able to inspect on some systems. Other secret sources,
+so the value never has to sit in your shell, are still to come
+([#82](https://github.com/ProjectMorrow/cordon/issues/82)).
+
 For a service you name under `connections`, the agent holds no placeholder
 either. It gets one token for the run, in `CORDON_TOKEN`, and sends that in
 place of the credential. cordon adds the real value on the way out, and refuses
@@ -265,6 +274,9 @@ We'd rather you hear it here than find it in production.
   block log. Refused network connections do.
 - Secrets kept in the agent's own configuration files can be read by the agent,
   which needs those files to run. Give secrets through the policy instead.
+- A secret named in the policy still comes from your shell's environment.
+  cordon removes it from its own environment for the session, but your shell
+  keeps it and the environment cordon was started with cannot be rewritten.
 - Some sites fail certificate checks inside the boundary, even when allowed.
 - Windows hasn't been tested.
 
