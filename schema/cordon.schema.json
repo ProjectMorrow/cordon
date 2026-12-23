@@ -23,13 +23,33 @@
       "properties": {
         "write": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "Paths the agent is allowed to write to. Defaults to the current working directory."
         },
         "denyRead": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "Paths the agent is forbidden from reading."
+        },
+        "read": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Extra folders the agent may read when readScope is \"project\". Credential locations stay closed even inside them."
+        },
+        "readScope": {
+          "type": "string",
+          "enum": [
+            "project",
+            "anywhere"
+          ],
+          "default": "project",
+          "description": "\"project\": the home folder is hidden except the project, the agent's own folders and its toolchains. \"anywhere\": everything except the credential locations can be read."
         }
       }
     },
@@ -40,12 +60,16 @@
       "properties": {
         "allow": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "Hostnames or patterns the agent may reach without prompting."
         },
         "deny": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "Hostnames or patterns that are always blocked."
         },
         "shadowDeny": {
@@ -56,7 +80,10 @@
         },
         "unlisted": {
           "type": "string",
-          "enum": ["ask", "deny"],
+          "enum": [
+            "ask",
+            "deny"
+          ],
           "default": "ask",
           "description": "How to handle hosts not listed in allow or deny."
         },
@@ -83,7 +110,9 @@
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["env"],
+        "required": [
+          "env"
+        ],
         "properties": {
           "env": {
             "type": "string",
@@ -91,7 +120,9 @@
           },
           "injectTo": {
             "type": "array",
-            "items": { "type": "string" },
+            "items": {
+              "type": "string"
+            },
             "default": [],
             "description": "Hostnames allowed to receive the real secret value."
           }
@@ -105,7 +136,9 @@
       "properties": {
         "recordPushesTo": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "Remote hostnames for which pushes require an exit record."
         }
       }

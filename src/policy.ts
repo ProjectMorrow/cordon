@@ -1,6 +1,7 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { join, sep } from 'node:path';
+import { delimiter, dirname, join, sep } from 'node:path';
+import { createRequire } from 'node:module';
 import { isAbsolute, resolve } from 'node:path';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
 import { z } from 'zod';
@@ -17,6 +18,17 @@ export const PolicySchema = z.object({
       write: z.array(z.string()).default([]),
       /** Folders the agent may never read. */
       denyRead: z.array(z.string()).default([]),
+      /**
+       * Extra folders the agent may read when `readScope` is `project`. The
+       * credential locations stay closed even inside a folder listed here.
+       */
+      read: z.array(z.string()).default([]),
+      /**
+       * `project`: the home folder is hidden except the project, the agent's
+       * own folders and the tools it runs on. `anywhere`: everything but the
+       * credential locations can be read, as before.
+       */
+      readScope: z.enum(['project', 'anywhere']).default('project'),
     })
     .default({}),
   network: z
@@ -166,6 +178,9 @@ export const AGENT_PROTECTED_SETTINGS: Record<string, string[]> = {
     '~/.claude/plugins/**',
     '.claude/settings*.json',
     '.claude/hooks/**',
+    // Hosts named here are allowed without asking on the next run, so the
+    // agent writing it would be the agent widening its own network access.
+    '.mcp.json',
   ],
 };
 
@@ -178,6 +193,79 @@ export const AGENT_STATE_DIRS: Record<string, string[]> = {
   codex: ['~/.codex'],
   gemini: ['~/.gemini'],
 };
+
+/**
+ * Files in the home folder an agent reads to start, besides its state folder.
+ */
+export const AGENT_READ_FILES: Record<string, string[]> = {
+  claude: ['~/.claude.json'],
+};
+
+/**
+ * Where toolchains install themselves inside the home folder. When reads are
+ * limited to the project, these stay readable so the agent and the commands
+ * it runs (node, npm, python, cargo, git…) still start. Only the ones that
+ * exist on this machine are opened. Credential files inside them, such as
+ * ~/.npmrc, stay closed because a narrower refusal wins.
+ */
+export const TOOLCHAIN_DIRS = [
+  '~/.nvm', '~/.fnm', '~/.volta', '~/.asdf', '~/.local/share/mise', '~/.local/bin', '~/.local/share/pnpm',
+  '~/Library/pnpm', '~/.bun', '~/.deno', '~/.yarn', '~/.npm', '~/.cache', '~/.pyenv', '~/.rbenv',
+  '~/.cargo', '~/.rustup', '~/go', '~/.gitconfig', '~/.config/git',
+];
+
+/**
+ * The top folder in the home folder where a command is installed, such as
+ * ~/.nvm for an agent installed with nvm. Without it an agent that lives in
+ * the home folder could not start once the home folder is hidden.
+ */
+export function commandInstallRoot(command: string[], home: string, path = process.env.PATH ?? ''): string | null {
+  const name = command[0];
+  if (!name) return null;
+  const candidates = name.includes('/') ? [name] : path.split(delimiter).filter(Boolean).map(dir => join(dir, name));
+  for (const candidate of candidates) {
+    let real: string;
+    try {
+      if (!statSync(candidate).isFile()) continue;
+      real = realpathSync(candidate);
+    } catch {
+      continue;
+    }
+    for (const root of [home, realHome()]) {
+      if (real.startsWith(root + sep)) {
+        const first = real.slice(root.length + 1).split(sep)[0];
+        return first ? join(root, first) : null;
+      }
+    }
+    return null;
+  }
+  return null;
+}
+
+/**
+ * cordon's own engine and the Node runtime running it. The engine starts
+ * helper programs from its install folder inside the boundary (on Linux, the
+ * seccomp filter), so when cordon is installed in the home folder (nvm, a
+ * user-level npm prefix, a clone) these must stay readable or nothing starts.
+ */
+export function engineDirs(): string[] {
+  const dirs: string[] = [];
+  try {
+    const main = realpathSync(createRequire(import.meta.url).resolve('@anthropic-ai/sandbox-runtime'));
+    const marker = join('@anthropic-ai', 'sandbox-runtime');
+    const at = main.lastIndexOf(marker);
+    if (at >= 0) dirs.push(main.slice(0, at + marker.length));
+  } catch {
+    /* engine not resolvable: compilePolicy is being used without it */
+  }
+  try {
+    // <prefix>/bin/node -> <prefix>, e.g. ~/.nvm/versions/node/v22.12.0
+    dirs.push(dirname(dirname(realpathSync(process.execPath))));
+  } catch {
+    /* no runtime path */
+  }
+  return dirs;
+}
 
 /**
  * Hosts named in the connections an agent is already configured to use. Only
@@ -289,7 +377,7 @@ export function parsePolicy(raw: unknown): Policy {
  */
 export function compilePolicy(
   policy: Policy,
-  options: { cwd: string; command?: string[]; home?: string }
+  options: { cwd: string; command?: string[]; home?: string; policyFile?: string }
 ): SandboxRuntimeConfig {
   const cwd = options.cwd;
   const configured = policy.network.allowConfiguredAgentHosts
@@ -299,6 +387,8 @@ export function compilePolicy(
   const stateDirs = agentStateDirs(options.command ?? []);
   const writeRoots = [...projectWrites, ...stateDirs];
   const agent = firstAgent(options.command ?? []);
+  const home = options.home ?? homedir();
+  const homes = [...new Set([home, realHome()])];
   const agentHosts = agent ? (AGENT_HOSTS[agent] ?? []) : [];
 
   const credentials: NonNullable<SandboxRuntimeConfig['credentials']> = {};
@@ -328,10 +418,25 @@ export function compilePolicy(
         ...DEFAULT_DENY_READ.map(path => expandPath(path, cwd)),
         ...DEFAULT_DENY_READ.map(path => expandPath(path, cwd, realHome())),
         ...policy.files.denyRead.map(path => expandPath(path, cwd)),
+        ...(policy.files.readScope === 'project' ? homes : []),
       ]),
     ],
+      ...(policy.files.readScope === 'project'
+        ? { allowRead: projectReadRoots(policy, { cwd, command: options.command ?? [], home }) }
+        : {}),
       allowWrite: writeRoots.map(path => expandPath(path, cwd)),
-      denyWrite: agent ? (AGENT_PROTECTED_SETTINGS[agent] ?? []).map(path => expandPath(path, cwd)) : [],
+      // The policy guards itself: the file it was read from, the usual one in
+      // the project, and cordon's own folder (requests, approvals, pins) are
+      // never writable from inside, so the agent cannot loosen its next run
+      // or approve its own requests.
+      denyWrite: [
+        ...new Set([
+          ...(agent ? (AGENT_PROTECTED_SETTINGS[agent] ?? []).map(path => expandPath(path, cwd)) : []),
+          ...(options.policyFile ? [resolve(options.policyFile)] : []),
+          resolve(cwd, 'cordon.json'),
+          ...homes.map(root => join(root, '.cordon')),
+        ]),
+      ],
     },
     network: {
       allowedDomains: [...ALWAYS_ALLOWED_HOSTS, ...agentHosts, ...configured, ...policy.network.allow],
@@ -348,6 +453,34 @@ export function compilePolicy(
 }
 
 /**
+ * What stays readable when reads are limited to the project: the project, the
+ * folders the agent may write to, the agent's own files, the tools it runs on
+ * and any folder the policy adds. Everything else in the home folder is hidden.
+ */
+export function projectReadRoots(
+  policy: Policy,
+  options: { cwd: string; command: string[]; home: string }
+): string[] {
+  const { cwd, command, home } = options;
+  const agent = firstAgent(command);
+  const projectWrites = policy.files.write.length > 0 ? policy.files.write : ['.'];
+  const install = commandInstallRoot(command, home);
+  const toolchains = TOOLCHAIN_DIRS.map(path => expandPath(path, cwd, home)).filter(path => existsSync(path));
+  return [
+    ...new Set([
+      resolve(cwd),
+      ...projectWrites.map(path => expandPath(path, cwd, home)),
+      ...agentStateDirs(command).map(path => expandPath(path, cwd, home)),
+      ...(agent ? (AGENT_READ_FILES[agent] ?? []).map(path => expandPath(path, cwd, home)) : []),
+      ...toolchains,
+      ...(install ? [install] : []),
+      ...engineDirs(),
+      ...policy.files.read.map(path => expandPath(path, cwd, home)),
+    ]),
+  ];
+}
+
+/**
  * A short statement of what the agent has and how it asks for more. It is
  * shown at launch so the agent does not have to guess.
  */
@@ -356,6 +489,10 @@ export function describePolicy(policy: Policy): string {
     'You are running inside cordon.',
     `Files you may write: ${policy.files.write.length > 0 ? policy.files.write.join(', ') : 'this project folder'}.`,
     `Files you may never read: ${[...DEFAULT_DENY_READ, ...policy.files.denyRead].join(', ')}.`,
+    policy.files.readScope === 'project'
+      ? `Files you may read: this project folder${policy.files.read.length > 0 ? `, ${policy.files.read.join(', ')}` : ''}, your own settings and the tools you run on. The rest of the home folder is hidden.`
+      : 'Files you may read: anything except the folders above.',
+    'You cannot change cordon.json or anything in ~/.cordon. Ask the person if the policy needs to change.',
     `Hosts you may reach: ${[...ALWAYS_ALLOWED_HOSTS, ...policy.network.allow].join(', ')}.`,
     `Hosts always refused: ${policy.network.deny.join(', ') || 'none'}.`,
   ];
