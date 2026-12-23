@@ -78,6 +78,17 @@ export interface ExitGuardOptions {
   secretForHost?: (host: string) => string | undefined;
   /** Headers that were changed, for the log. */
   onSubstitute?: (host: string) => void;
+  /** Connections cordon holds the credential for, keyed by host. */
+  connections?: Map<string, ConnectionRule[]>;
+  /** The token for this run, which the agent presents in place of a credential. */
+  runToken?: string;
+  /**
+   * Hosts listed in `network.shadowDeny`. Requests to them go through, and are
+   * written down as ones the rule would have refused.
+   */
+  shadowDeny?: string[];
+  /** Asks a person before a push is sent. Absent means no approval is needed. */
+  approvePush?: () => Promise<{ allowed: boolean; reason: string }>;
 }
 
 /**
@@ -97,15 +108,59 @@ export function makeExitGuard(options: ExitGuardOptions) {
     return { action: 'allow', removeHeaders: ['authorization'], setHeaders: [['Authorization', restored]] };
   };
 
-  return async (request: Request): Promise<RequestDecision> => {
+  const shadowDeny = new Set((options.shadowDeny ?? []).map(host => host.toLowerCase()));
+  const rules = options.connections ?? new Map<string, ConnectionRule[]>();
+  const runToken = options.runToken ?? '';
+
+  const decide = async (request: Request): Promise<RequestDecision> => {
     const url = new URL(request.url);
     const host = url.hostname.toLowerCase();
+
+    const matching = (rules.get(host) ?? []).filter(
+      rule => url.pathname === rule.pathPrefix || url.pathname.startsWith(`${rule.pathPrefix}/`) || rule.pathPrefix === ''
+    );
+    if (matching.length > 0) {
+      const rule = matching[0];
+      const presented = rule.auth === 'bearer'
+        ? request.headers.get('authorization')
+        : request.headers.get(rule.headerName);
+      const decision = decideBinding({
+        rule,
+        path: url.pathname.slice(rule.pathPrefix.length) || '/',
+        authorization: request.headers.get('authorization'),
+        customHeader: rule.auth === 'header' ? presented : null,
+        runToken,
+        realSecret: secretForHost(host),
+      });
+      // The connection's name is kept on the decision so the log shows it.
+      type Tagged = RequestDecision & { connection?: string; shadow?: string };
+      const tagged: Tagged =
+        decision === null
+          ? { action: 'allow', connection: rule.name }
+          : decision.action === 'deny'
+            ? { action: 'deny', status: decision.status ?? 403, reason: decision.reason, connection: rule.name }
+            : {
+                action: 'allow',
+                removeHeaders: [decision.header[0]],
+                setHeaders: [decision.header],
+                connection: rule.name,
+              };
+      if (tagged.action === 'allow' && decision?.action === 'allow') options.onSubstitute?.(host);
+      return tagged;
+    }
+
     const restore = restoreHeader(request, host);
     const isPush =
       request.method.toUpperCase() === 'POST' && url.pathname.endsWith('/git-receive-pack');
     if (!isPush || !recorded.has(host)) return restore ?? { action: 'allow' };
 
     const shas = extractPushedShas(await readHead(request));
+    if (options.approvePush) {
+      const answer = await options.approvePush();
+      if (!answer.allowed) {
+        return { action: 'deny', status: 403, reason: `cordon: the push was not approved. ${answer.reason}` };
+      }
+    }
     let record: ExitRecord | null = null;
     try {
       record = await options.record(shas);
@@ -119,6 +174,14 @@ export function makeExitGuard(options: ExitGuardOptions) {
     }
     options.log({ at: new Date().toISOString(), host, commits: shas, recordId: record?.id });
     return restore ?? { action: 'allow' };
+  };
+
+  return async (request: Request): Promise<RequestDecision> => {
+    const decision = await decide(request);
+    const host = new URL(request.url).hostname.toLowerCase();
+    if (!shadowDeny.has(host)) return decision;
+    // Kept on the decision so the log shows what the rule would have refused.
+    return { ...decision, shadow: 'network.deny' } as RequestDecision;
   };
 }
 
@@ -142,6 +205,10 @@ export interface TrafficEntry {
   path: string;
   status?: number;
   refused?: string;
+  /** The rule that would have refused this request, when it is not yet enforced. */
+  shadow?: string;
+  /** The name of the connection in the policy, when the request went to one. */
+  connection?: string;
 }
 
 /** One line for every request that leaves through cordon, allowed or refused. */
@@ -180,6 +247,9 @@ export function withTrafficLog(
       log.add({ ...entry, refused: reason });
       throw error;
     }
+    const tagged = decision as RequestDecision & { connection?: string; shadow?: string };
+    if (tagged.connection) entry.connection = tagged.connection;
+    if (tagged.shadow) entry.shadow = tagged.shadow;
     if (decision.action === 'deny') {
       log.add({ ...entry, refused: decision.reason ?? 'refused' });
       return decision;
@@ -197,4 +267,172 @@ export function withTrafficLog(
 /** A short stable id for a record, from what it covers. */
 export function recordIdFor(session: string, commits: string[]): string {
   return createHash('sha256').update(`${session}:${commits.join(',')}`).digest('hex').slice(0, 16);
+}
+
+/** A connection as the guard needs it. */
+export interface ConnectionRule {
+  name: string;
+  host: string;
+  /** The path prefix every request to this connection must have. */
+  pathPrefix: string;
+  auth: 'bearer' | 'header';
+  headerName: string;
+  allowedPaths: string[];
+}
+
+/** Turn the policy's connections into rules, keyed by host. */
+export function connectionRules(
+  connections: Record<string, { baseUrl: string; auth?: 'bearer' | 'header'; headerName?: string; allowedPaths?: string[] }>
+): Map<string, ConnectionRule[]> {
+  const rules = new Map<string, ConnectionRule[]>();
+  for (const [name, connection] of Object.entries(connections)) {
+    let url: URL;
+    try {
+      url = new URL(connection.baseUrl);
+    } catch {
+      continue;
+    }
+    const rule: ConnectionRule = {
+      name,
+      host: url.hostname.toLowerCase(),
+      pathPrefix: url.pathname.replace(/\/$/, ''),
+      auth: connection.auth ?? 'bearer',
+      headerName: connection.headerName ?? 'X-Api-Key',
+      allowedPaths: connection.allowedPaths ?? [],
+    };
+    rules.set(rule.host, [...(rules.get(rule.host) ?? []), rule]);
+  }
+  return rules;
+}
+
+export type BindingDecision =
+  | { action: 'allow'; name: string; header: [string, string] }
+  | { action: 'deny'; reason: string; status?: number }
+  | null;
+
+/**
+ * Decide what to do with a request to a connection cordon holds the
+ * credential for. The agent must present the token for this run in place of
+ * the credential, or send no credential at all. A request that carries some
+ * other credential is refused, because it did not come through cordon.
+ */
+export function decideBinding(input: {
+  rule: ConnectionRule;
+  path: string;
+  authorization: string | null;
+  customHeader: string | null;
+  runToken: string;
+  realSecret: string | undefined;
+}): BindingDecision {
+  const { rule } = input;
+  const presented = rule.auth === 'bearer' ? input.authorization : input.customHeader;
+  const expected = rule.auth === 'bearer' ? `Bearer ${input.runToken}` : input.runToken;
+  if (presented !== null && presented !== '' && presented !== expected) {
+    return {
+      action: 'deny',
+      reason: `cordon: connection "${rule.name}" must be called with the token for this run, not with a credential of your own.`,
+    };
+  }
+  if (rule.allowedPaths.length > 0 && !rule.allowedPaths.some(prefix => input.path.startsWith(prefix))) {
+    return { action: 'deny', reason: `cordon: connection "${rule.name}" may not be used for ${input.path}.` };
+  }
+  if (!input.realSecret) {
+    return { action: 'deny', reason: `cordon: connection "${rule.name}" has no credential set on the host.` };
+  }
+  const value = rule.auth === 'bearer' ? `Bearer ${input.realSecret}` : input.realSecret;
+  return { action: 'allow', name: rule.name, header: [rule.auth === 'bearer' ? 'Authorization' : rule.headerName, value] };
+}
+
+export interface ConnectionUsage {
+  name: string;
+  /** Requests that were sent. */
+  sent: number;
+  /** Requests cordon refused. */
+  refused: number;
+  /** Each path with how many times it was used, most used first. */
+  paths: Array<{ path: string; count: number }>;
+  first?: string;
+  last?: string;
+}
+
+/** Summarise what each connection was used for, from a traffic log. */
+export function connectionUsage(entries: TrafficEntry[]): ConnectionUsage[] {
+  const usage = new Map<string, ConnectionUsage>();
+  for (const entry of entries) {
+    if (!entry.connection) continue;
+    const current = usage.get(entry.connection) ?? {
+      name: entry.connection,
+      sent: 0,
+      refused: 0,
+      paths: [],
+    };
+    current.first ??= entry.at;
+    current.last = entry.at;
+    if (entry.refused) current.refused += 1;
+    else current.sent += 1;
+    const path = current.paths.find(item => item.path === entry.path);
+    if (path) path.count += 1;
+    else current.paths.push({ path: entry.path, count: 1 });
+    usage.set(entry.connection, current);
+  }
+  return [...usage.values()].map(item => ({ ...item, paths: item.paths.sort((a, b) => b.count - a.count) }));
+}
+
+/** The usage as text, one block per connection. */
+export function connectionUsageMarkdown(usage: ConnectionUsage[]): string {
+  if (usage.length === 0) return 'No connection in the policy was used in this session.\n';
+  return usage
+    .map(
+      item =>
+        [
+          `${item.name}: ${item.sent} request(s) sent, ${item.refused} refused`,
+          item.first ? `  From ${item.first} to ${item.last}` : '',
+          ...item.paths.slice(0, 20).map(p => `  ${String(p.count).padStart(4)}  ${p.path}`),
+          item.paths.length > 20 ? `  ... and ${item.paths.length - 20} more path(s)` : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+    )
+    .join('\n\n');
+}
+
+export interface ShadowFinding {
+  /** The rule that is not yet enforced. */
+  rule: string;
+  host: string;
+  /** Requests that rule would have refused. */
+  count: number;
+  paths: string[];
+}
+
+/** What rules that are not enforced yet would have refused. */
+export function shadowFindings(entries: TrafficEntry[]): ShadowFinding[] {
+  const findings = new Map<string, ShadowFinding>();
+  for (const entry of entries) {
+    if (!entry.shadow) continue;
+    const key = `${entry.shadow}:${entry.host}`;
+    const finding = findings.get(key) ?? { rule: entry.shadow, host: entry.host, count: 0, paths: [] };
+    finding.count += 1;
+    if (entry.refused) continue;
+    if (!finding.paths.includes(entry.path)) finding.paths.push(entry.path);
+    findings.set(key, finding);
+  }
+  return [...findings.values()];
+}
+
+export function shadowFindingsMarkdown(findings: ShadowFinding[]): string {
+  if (findings.length === 0) {
+    return 'No request in this session would have been refused by a rule that is not enforced yet.\n';
+  }
+  return findings
+    .map(f =>
+      [
+        `${f.rule} would have refused ${f.count} request(s) to ${f.host}`,
+        ...f.paths.slice(0, 10).map(path => `  ${path}`),
+        f.paths.length > 10 ? `  ... and ${f.paths.length - 10} more path(s)` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+    )
+    .join('\n\n');
 }

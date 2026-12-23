@@ -88,8 +88,13 @@ places credentials usually live:
 `~/.local/share/gh` · `~/.npmrc` · `~/.pypirc` · `~/.gnupg` · `~/.netrc` ·
 `~/.password-store`
 
-Add your own with `files.denyRead`. The agent's own settings, hooks and add-ons
-are read-only too, so it can't start a program the boundary never sees.
+Every `.env` and `.env.*` file is closed to the agent too. To use yours, run
+`cordon env names` to see the variables by name, or `cordon env run -- <command>`
+to start a program with them loaded.
+
+Add your own with `files.denyRead`. Writes are limited to the project folder,
+or the folders you list in `files.write`. The agent's own settings, hooks and
+add-ons are read-only too, so it can't start a program the boundary never sees.
 
 ### The policy guards itself
 
@@ -119,6 +124,24 @@ agent sees a placeholder. The real value is added on your machine, only to
 requests for the hosts you named. A leaked environment, log or prompt leaks
 nothing.
 
+When a session or `cordon proxy` command starts, cordon reads each named
+value once, keeps it in memory, and removes it from cordon's own environment
+before starting the sandbox engine or the command. The shell you launched
+cordon from still holds the value, and removing it from cordon's environment
+cannot rewrite the environment cordon was started with, which a privileged
+process may still be able to inspect on some systems. Other secret sources,
+so the value never has to sit in your shell, are still to come
+([#82](https://github.com/ProjectMorrow/cordon/issues/82)).
+
+For a service you name under `connections`, the agent holds no placeholder
+either. It gets one token for the run, in `CORDON_TOKEN`, and sends that in
+place of the credential. cordon adds the real value on the way out, and refuses
+a request that carries a key of the agent's own.
+
+A tool that insists on reading its own key file or variable can be started with
+`cordon proxy <connection> -- <command>`. It is given a local address and the
+token instead, and cordon adds the credential as each request passes through.
+
 ### Asks before new hosts
 
 <p align="center">
@@ -128,6 +151,13 @@ nothing.
 A host that isn't listed pauses until a person decides. No answer in five
 minutes means no. Hosts in `network.deny` are refused even if someone approves.
 Approved hosts are remembered, so you're asked once.
+
+To see what a `deny` rule would do before you turn it on, list its hosts under
+`network.shadowDeny`. Nothing is refused, and `cordon shadow` shows what would
+have been.
+
+With `"require": ["push"]` under `approvals`, every push waits for a person in
+the same way.
 
 ### Every exit explained
 
@@ -180,7 +210,8 @@ belong to no agent's vendor.
   "files": { "write": ["./src", "./test"], "denyRead": ["~/work/clients"] },
   "network": { "allow": ["api.github.com", "registry.npmjs.org"], "deny": ["pastebin.com"], "unlisted": "ask" },
   "secrets": { "GITHUB_TOKEN": { "env": "GITHUB_TOKEN", "injectTo": ["api.github.com"] } },
-  "approvals": { "timeoutSeconds": 300 }
+  "connections": { "github": { "baseUrl": "https://api.github.com", "secret": "GITHUB_TOKEN" } },
+  "approvals": { "timeoutSeconds": 300, "require": ["push"] }
 }
 ```
 
@@ -189,9 +220,10 @@ belong to no agent's vendor.
 | `files.write` | `[]` | Folders the agent may write to. Empty means only the project folder. |
 | `files.readScope` | `"project"` | `project`: only the project, the agent's own folders and its toolchains can be read. `anywhere`: everything except the credential locations. |
 | `files.read` | `[]` | Extra folders the agent may read when `readScope` is `project`. |
-| `files.denyRead` | `[]` | Extra folders the agent may never read, on top of the 15 locked by default. |
+| `files.denyRead` | `[]` | Extra folders the agent may never read, on top of the credential stores locked by default. |
 | `network.allow` | `[]` | Hosts the agent may reach without asking. |
 | `network.deny` | `[]` | Hosts that are always refused, even if a person approves. |
+| `network.shadowDeny` | `[]` | Hosts that would be refused if they were in `network.deny`. They are not refused; `cordon shadow` reports what the rule would have refused. |
 | `network.unlisted` | `"ask"` | `ask` pauses an unknown host until a person decides; `deny` refuses it at once. |
 | `network.allowConfiguredAgentHosts` | `true` | Allow the hosts of connections already set up in the agent, such as its tool servers. |
 | `network.logTraffic` | `true` | Write one line for every request that leaves, allowed or refused. |
@@ -200,6 +232,13 @@ belong to no agent's vendor.
 | `secrets.<NAME>.injectTo` | `[]` | The only hosts the real value is ever sent to. |
 | `exits.recordPushesTo` | `["github.com"]` | Git hosts whose pushes get an exit record before they are let through. |
 | `approvals.timeoutSeconds` | `300` | How long a request waits for a person before it is refused. |
+| `approvals.require` | `[]` | Actions that always wait for a person. `push`: a push is sent only after it is approved. |
+| `connections.<NAME>.baseUrl` | required | The address of a service whose credential cordon holds. |
+| `connections.<NAME>.secret` | required | The variable on the host that holds that credential. |
+| `connections.<NAME>.auth` | `"bearer"` | How the credential is sent: `bearer` or a named header. |
+| `connections.<NAME>.allowedPaths` | `[]` | The only paths the connection may be used for. Empty means any. |
+| `connections.<NAME>.addressVariables` | `[]` | Variables `cordon proxy` sets to the connection's local address. |
+| `connections.<NAME>.tokenVariable` | – | The variable `cordon proxy` sets to the token for the run. |
 
 A [JSON Schema](./schema/cordon.schema.json) gives your editor validation and
 autocomplete. Anything the policy doesn't allow is denied.
@@ -216,6 +255,13 @@ autocomplete. Anything the policy doesn't allow is denied.
 | `cordon approve <id>` / `cordon deny <id>` | Decides one request. `--all` decides every pending one. |
 | `cordon sessions` | Lists recent sessions, one line each. |
 | `cordon show [session]` | Shows an exit record: commits, your messages, refused actions. |
+| `cordon attach <pull request> [session]` | Posts a session's record as a comment on a pull request, after showing it and asking. |
+| `cordon shadow [session]` | What hosts in `network.shadowDeny` would have been refused, had the rule been on. |
+| `cordon connections [session]` | What each connection was used for: requests sent, refused, paths. |
+| `cordon snapshot [session]` | One page on a session: what was asked, what happened. |
+| `cordon proxy <connection> -- <command>` | Runs a tool against a connection through a local address. It gets a token, never the credential. |
+| `cordon env names` | Lists the variables in the project's `.env` by name only. |
+| `cordon env run -- <command>` | Runs a program with the project's `.env` loaded. For you, not for an agent. |
 
 When a session starts, cordon also tells the agent its limits in plain words,
 so it can explain a refusal instead of retrying blindly.
@@ -225,7 +271,7 @@ so it can explain a refusal instead of retrying blindly.
 | | |
 | --- | --- |
 | ✅ | Only the project folder is visible; the rest of the home folder is hidden |
-| ✅ | 15 credential locations locked by default; writes only where the policy says |
+| ✅ | Credential stores and `.env` files locked by default; writes only where the policy says |
 | ✅ | The agent can't change its policy or `~/.cordon`; a changed policy is shown before it runs |
 | ✅ | Only listed hosts reachable; others wait for a person, or are refused |
 | ✅ | Secrets stay on the host; the agent sees a placeholder |
@@ -234,25 +280,26 @@ so it can explain a refusal instead of retrying blindly.
 | ✅ | The agent can't change its own settings, hooks or add-ons |
 | ✅ | Exit records with commits and your messages (Claude Code) |
 | ✅ | Hosts from the agent's existing connections allowed; approvals remembered |
+| ✅ | Connections named in the policy: the agent holds a token, never the credential |
+| ✅ | `.env` files closed to the agent; `cordon proxy` for tools that want their own key |
 
 <p align="center">
   <img src="docs/img/stack.svg" alt="The cordon stack: agents, tool gateway (planned), cordon core, records, enforcement engine, host OS." width="100%">
 </p>
 
 **Under the hood.** cordon's policy, network proxy, secret placeholders,
-approvals, logs and exit records are cordon's own code. The operating-system
-layer (macOS Seatbelt, Linux bubblewrap) is driven today through Anthropic's
-open-source [Sandbox Runtime](https://github.com/anthropics/sandbox-runtime).
-Replacing it with cordon's own engine is the first item on the
-[roadmap](#roadmap), and the best place to help.
+approvals, logs and exit records are cordon's own code. Third-party packages
+and their licences are listed in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
 ## What does not work yet
 
 We'd rather you hear it here than find it in production.
 
 - **It is a safety net, not yet a defence against a deliberately malicious program.**
-- Pushes to GitHub get an exit record before they leave. This path has unit
-  tests but hasn't yet been tried with a real push.
+- Pushes to GitHub get an exit record before they leave, and can wait for a
+  person first. Tried with a real push. The note on each commit stays on your
+  machine unless you also push `refs/notes/cordon`; GitHub's website does not
+  show notes, so someone reading a pull request does not see the record yet.
 - Agents other than Claude Code: the record lists commits but not your
   messages, because their session files aren't read yet.
 - Hooks and add-ons installed before cordon run outside the boundary.
@@ -263,6 +310,9 @@ We'd rather you hear it here than find it in production.
   block log. Refused network connections do.
 - Secrets kept in the agent's own configuration files can be read by the agent,
   which needs those files to run. Give secrets through the policy instead.
+- A secret named in the policy still comes from your shell's environment.
+  cordon removes it from its own environment for the session, but your shell
+  keeps it and the environment cordon was started with cannot be rewritten.
 - Some sites fail certificate checks inside the boundary, even when allowed.
 - Windows hasn't been tested.
 
@@ -273,8 +323,10 @@ We'd rather you hear it here than find it in production.
    ([#64](https://github.com/ProjectMorrow/cordon/issues/64),
    [#63](https://github.com/ProjectMorrow/cordon/issues/63)).
 2. **Tool gateway.** Agents reach MCP servers and APIs through cordon, which
-   holds the real credentials and hands the agent a one-time token scoped to a
-   single call ([#51](https://github.com/ProjectMorrow/cordon/issues/51),
+   holds the real credentials and hands the agent a token in place of them.
+   Done for services named in the policy and for tools started through
+   `cordon proxy`. Still to build: a token that works for one call only, and
+   credentials for tool servers the agent configures on its own ([#51](https://github.com/ProjectMorrow/cordon/issues/51),
    [#52](https://github.com/ProjectMorrow/cordon/issues/52),
    [#54](https://github.com/ProjectMorrow/cordon/issues/54)).
 3. **Session snapshots.** One file per session: what you asked, every tool call
@@ -303,7 +355,6 @@ Design notes and the survey of existing tools are in
 | Tool | What it does | How cordon differs |
 | --- | --- | --- |
 | Built-in sandboxes (Claude Code, Codex, Gemini CLI, Cursor) | Limits for one vendor's agent | One policy for any agent; the agent can't ask its way out |
-| [Sandbox Runtime](https://github.com/anthropics/sandbox-runtime) | Wraps a command in file and network limits | cordon adds the policy file, approvals, secret placeholders and exit records on top |
 | [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/security) | Runs agents in a small VM with credential injection | No VM per agent; a launcher on the machine you already use |
 | [ai-jail](https://github.com/akitaonrails/ai-jail) | OS sandbox for agents | Adds policy-as-code, approvals and records |
 

@@ -72,6 +72,12 @@
           },
           "description": "Hostnames or patterns that are always blocked."
         },
+        "shadowDeny": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Hosts that would be refused if they were in deny. They are not refused; each request to one is logged, and cordon shadow reports what the rule would have refused."
+        },
         "unlisted": {
           "type": "string",
           "enum": [
@@ -137,6 +143,30 @@
         }
       }
     },
+    "shadowDeny": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "Hosts that would be refused if they were in deny. They are not refused; each request to one is logged, and cordon shadow reports what the rule would have refused."
+    },
+    "connections": {
+      "type": "object",
+      "description": "Named services whose credential cordon holds. The agent is given one token per run and presents it in place of the credential.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["baseUrl", "secret"],
+        "properties": {
+          "baseUrl": { "type": "string", "format": "uri", "description": "The address of the service." },
+          "auth": { "type": "string", "enum": ["bearer", "header"], "default": "bearer", "description": "How the credential is sent." },
+          "headerName": { "type": "string", "description": "The header name when auth is header. Default: X-Api-Key." },
+          "secret": { "type": "string", "minLength": 1, "description": "The name of a variable on the host that holds the credential." },
+          "allowedPaths": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Paths the connection may be used for. Empty means any path." },
+          "addressVariables": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Variables set to the connection's local address by cordon proxy." },
+          "tokenVariable": { "type": "string", "description": "Variable set to the token for the run by cordon proxy." }
+        }
+      }
+    },
     "approvals": {
       "type": "object",
       "additionalProperties": false,
@@ -147,6 +177,12 @@
           "minimum": 1,
           "default": 300,
           "description": "Seconds to wait for a human approval decision before denying."
+        },
+        "require": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["push"] },
+          "default": [],
+          "description": "Actions that wait for a person every time. push: a push to a recorded git host is sent only after it is approved."
         }
       }
     }

@@ -43,6 +43,12 @@ export const PolicySchema = z.object({
        */
       unlisted: z.enum(['ask', 'deny']).default('ask'),
       /**
+       * Hosts that would be refused if they were in `deny`. They are not
+       * refused. Each request to one is written down as one that a rule would
+       * have refused, so a new rule can be read before it is enforced.
+       */
+      shadowDeny: z.array(z.string()).default([]),
+      /**
        * Hosts of the connections already configured in the agent's own setup
        * are allowed without asking. They were set up by the person using the
        * agent, and asking for each one on every run made sessions unusable.
@@ -69,6 +75,35 @@ export const PolicySchema = z.object({
       })
     )
     .default({}),
+  /**
+   * Named connections whose credentials cordon holds. The agent calls the
+   * service through cordon and presents the token for this run in place of a
+   * key. cordon adds the real credential only for requests to the address.
+   */
+  connections: z
+    .record(
+      z.string(),
+      z.object({
+        /** The address of the service. */
+        baseUrl: z.string().url(),
+        /** How the credential is sent. */
+        auth: z.enum(['bearer', 'header']).default('bearer'),
+        /** The header name when `auth` is `header`. */
+        headerName: z.string().optional(),
+        /** The name of a variable on the host that holds the credential. */
+        secret: z.string().min(1),
+        /** Paths the connection may be used for. Empty means any path. */
+        allowedPaths: z.array(z.string()).default([]),
+        /**
+         * Variables to point at the connection's local address when a tool is
+         * run through `cordon proxy`. Empty sets only `CORDON_PROXY_URL`.
+         */
+        addressVariables: z.array(z.string()).default([]),
+        /** Variable to set to the token for the run in `cordon proxy`. */
+        tokenVariable: z.string().optional(),
+      })
+    )
+    .default({}),
   exits: z
     .object({
       /** Git hosts whose pushes are recorded before they are let through. */
@@ -79,6 +114,11 @@ export const PolicySchema = z.object({
     .object({
       /** How long a request waits for a person before it is refused. */
       timeoutSeconds: z.number().int().positive().default(300),
+      /**
+       * Actions that wait for a person every time. Today only `push`: a push
+       * to a recorded git host is sent only after it is approved.
+       */
+      require: z.array(z.enum(['push'])).default([]),
     })
     .default({}),
 });
@@ -90,6 +130,9 @@ export type Policy = z.infer<typeof PolicySchema>;
  * removes the entry from the policy's own list or adds it back on purpose.
  */
 export const DEFAULT_DENY_READ = [
+  // Environment files in the project: the usual place for keys.
+  '**/.env',
+  '**/.env.*',
   '~/.ssh',
   '~/.gnupg',
   '~/.netrc',
@@ -349,15 +392,21 @@ export function compilePolicy(
   const agentHosts = agent ? (AGENT_HOSTS[agent] ?? []) : [];
 
   const credentials: NonNullable<SandboxRuntimeConfig['credentials']> = {};
-  const secretNames = Object.keys(policy.secrets);
-  if (secretNames.length > 0) {
-    credentials.envVars = secretNames.map(name => ({
-      name: policy.secrets[name].env,
-      mode: 'mask',
-      injectHosts: policy.secrets[name].injectTo,
-    }));
-    credentials.allowPlaintextInject = true;
-  }
+  const maskedNames = new Set(Object.values(policy.secrets).map(secret => secret.env));
+  const envVars: NonNullable<SandboxRuntimeConfig['credentials']>['envVars'] = [
+    ...Object.values(policy.secrets).map(secret => ({
+      name: secret.env,
+      mode: 'mask' as const,
+      injectHosts: secret.injectTo,
+    })),
+    // A connection credential is never handed to the agent, not even as a
+    // placeholder. The agent presents the token for the run instead.
+    ...[...new Set(Object.values(policy.connections).map(connection => connection.secret))]
+      .filter(name => !maskedNames.has(name))
+      .map(name => ({ name, mode: 'deny' as const })),
+  ];
+  if (envVars.length > 0) credentials.envVars = envVars;
+  if (maskedNames.size > 0) credentials.allowPlaintextInject = true;
 
   return {
     filesystem: {

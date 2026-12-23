@@ -45,6 +45,22 @@ describe('cordon policy', () => {
     expect(JSON.stringify(engine)).not.toContain('ghp_');
   });
 
+  it('keeps connection credentials out of the agent environment', () => {
+    const policy = parsePolicy({
+      secrets: { GITHUB: { env: 'GITHUB_TOKEN', injectTo: ['api.github.com'] } },
+      connections: {
+        github: { baseUrl: 'https://api.github.com', secret: 'GITHUB_TOKEN' },
+        stripe: { baseUrl: 'https://api.stripe.com', secret: 'STRIPE_SECRET' },
+      },
+    });
+    const engine = compilePolicy(policy, { cwd });
+
+    expect(engine.credentials?.envVars).toEqual([
+      { name: 'GITHUB_TOKEN', mode: 'mask', injectHosts: ['api.github.com'] },
+      { name: 'STRIPE_SECRET', mode: 'deny' },
+    ]);
+  });
+
   it('expands paths relative to the project folder', () => {
     const engine = compilePolicy(parsePolicy({ files: { write: ['./src'] } }), { cwd });
     expect(engine.filesystem.allowWrite).toEqual([resolve(cwd, 'src')]);

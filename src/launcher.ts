@@ -14,14 +14,23 @@ import {
 } from './policy.js';
 import { RememberedHosts } from './remembered.js';
 import { RequestStore } from './requests.js';
-import { buildExitRecord, isGitRepo, writeRecordNote } from './exit-record.js';
+import { buildExitRecord, commitFactsFor, isGitRepo, writeRecordNote } from './exit-record.js';
 import {
+  ConnectionRule,
   ExitLog,
   TrafficLog,
+  connectionRules,
   makeExitGuard,
   recordIdFor,
   withTrafficLog,
 } from './exit-guard.js';
+import {
+  registerAwsPair,
+  registerPlaceholders,
+  secretForHost,
+  secretNames,
+  takeSecrets,
+} from './secrets.js';
 
 export interface RunOptions {
   /** Only tests set this. It stands in for the user's home folder. */
@@ -62,6 +71,7 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
   const policyText = await import('node:fs/promises')
     .then(fs => fs.readFile(options.policyFile, 'utf8'));
   const policy = parsePolicy(JSON.parse(policyText));
+  const heldSecrets = takeSecrets(secretNames(policy));
   const engineConfig = compilePolicy(policy, {
     cwd: options.cwd,
     command: options.command,
@@ -106,7 +116,14 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
       options.home
     );
     if (onlyCommits && onlyCommits.length > 0) {
-      record.commits = record.commits.filter(commit => onlyCommits.includes(commit.sha));
+      // A record for a push lists what was pushed, including commits made
+      // before the session started.
+      const known = new Set(record.commits.map(commit => commit.sha));
+      const earlier = commitFactsFor(options.cwd, onlyCommits.filter(sha => !known.has(sha)));
+      record.commits = [
+        ...record.commits.filter(commit => onlyCommits.includes(commit.sha)),
+        ...earlier.filter(commit => onlyCommits.includes(commit.sha)),
+      ];
     }
     const folder = join(sessionDir, 'exit-records');
     mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -117,24 +134,57 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
     return record;
   };
   const trafficLog = new TrafficLog(join(sessionDir, 'traffic-log.jsonl'));
-  const guard = makeExitGuard({
-      hosts: policy.exits.recordPushesTo,
-      record: writeRecord,
-      log: exit => exitLog.add(exit),
-    secretForHost: host => {
-      // Only when exactly one secret in the policy is allowed for this host.
-      const matching = Object.values(policy.secrets).filter(secret =>
-        secret.injectTo.some(allowed => allowed.toLowerCase() === host)
+  const guardOptions: Parameters<typeof makeExitGuard>[0] = {
+    hosts: policy.exits.recordPushesTo,
+    record: writeRecord,
+    log: exit => exitLog.add(exit),
+    secretForHost: secretForHost(policy, heldSecrets),
+  };
+  if (policy.approvals.require.includes('push')) {
+    guardOptions.approvePush = async () => {
+      const request = requests.create({
+        kind: 'push',
+        target: 'git push',
+        reason: 'The policy says every push waits for a person.',
+      });
+      process.stderr.write(
+        `\n[cordon] The agent wants to push.\n` +
+          `          Allow it: cordon approve ${request.id}\n` +
+          `          Refuse it: cordon deny ${request.id}\n\n`
       );
-      if (matching.length !== 1) return undefined;
-      return process.env[matching[0].env] || undefined;
-    },
-  });
-  if (policy.exits.recordPushesTo.length > 0 || policy.network.logTraffic) {
+      return requests.waitFor(request.id, policy.approvals.timeoutSeconds);
+    };
+  }
+  const runToken = randomUUID().replace(/-/g, '');
+  guardOptions.shadowDeny = policy.network.shadowDeny;
+  guardOptions.connections = connectionRules(policy.connections);
+  guardOptions.runToken = runToken;
+  if (Object.keys(policy.connections).length > 0) {
+    engineConfig.network.allowedDomains = [
+      ...engineConfig.network.allowedDomains,
+      ...[...new Set(Object.values(policy.connections).map(connection => {
+        try {
+          return new URL(connection.baseUrl).hostname;
+        } catch {
+          return '';
+        }
+      }).filter(Boolean))],
+    ];
+    process.stderr.write(
+      `[cordon] Connections held by cordon: ${Object.keys(policy.connections).join(', ')}. ` +
+        'Use the token in CORDON_TOKEN in place of their credentials.\n'
+    );
+  }
+  if (
+    policy.exits.recordPushesTo.length > 0 ||
+    policy.network.logTraffic ||
+    policy.network.shadowDeny.length > 0 ||
+    Object.keys(policy.connections).length > 0
+  ) {
     // Every request is read and written down. Pushes are recorded first.
     engineConfig.network.filterRequest = policy.network.logTraffic
-      ? withTrafficLog(guard, trafficLog)
-      : guard;
+      ? withTrafficLog(makeExitGuard(guardOptions), trafficLog)
+      : makeExitGuard(guardOptions);
   }
 
   const configured = policy.network.allowConfiguredAgentHosts
@@ -188,6 +238,20 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
     return { allow: false as const, reason: `cordon: ${decision.reason}` };
   }, true);
 
+  // The real values were taken out of the environment before the engine
+  // started, so register their placeholders from memory. The engine would
+  // otherwise look for the values in the environment when wrapping.
+  const placeholders = registerPlaceholders(
+    policy,
+    heldSecrets,
+    SandboxManager.getSentinelRegistry()
+  );
+  registerAwsPair(
+    policy,
+    heldSecrets,
+    placeholders,
+    SandboxManager.getAwsPairRegistry()
+  );
 
   const commandId = randomUUID();
   const wrapped = await SandboxManager.wrapWithSandboxArgv(
@@ -202,13 +266,17 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
   process.stderr.write(`[cordon] Session folder: ${sessionDir}\n`);
   process.stderr.write(`[cordon] Policy in force:\n${context.replace(/^/gm, '          ')}\n\n`);
 
+  const childEnv: Record<string, string | undefined> = { ...wrapped.env };
+  for (const name of secretNames(policy)) delete childEnv[name];
   const child = spawn(wrapped.argv[0], wrapped.argv.slice(1), {
     cwd: options.cwd,
     env: {
-      ...wrapped.env,
+      ...childEnv,
       CORDON: '1',
       CORDON_SESSION_DIR: sessionDir,
       CORDON_CONTEXT: context,
+      CORDON_TOKEN: runToken,
+      ...Object.fromEntries(placeholders),
     },
     stdio: 'inherit',
   });
