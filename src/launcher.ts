@@ -76,6 +76,7 @@ export async function run(options: RunOptions): Promise<{ exitCode: number; sess
     cwd: options.cwd,
     command: options.command,
     home: options.home,
+    policyFile: options.policyFile,
   });
 
   const startedAt = Date.now();

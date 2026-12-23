@@ -40,12 +40,13 @@ function writePolicy(dir: string, policy: unknown): void {
 function runIn(
   dir: string,
   script: string,
+  extra: string[] = [],
   env: Record<string, string> = {}
 ): Promise<{ status: number | null; output: string; killed: boolean }> {
   return new Promise(resolve => {
     const child = spawn(
       process.execPath,
-      [cli, 'run', '--policy', join(dir, 'cordon.json'), '--', '/bin/sh', '-c', script],
+      [cli, 'run', '--policy', join(dir, 'cordon.json'), ...extra, '--', '/bin/sh', '-c', script],
       { cwd: dir, env: { ...process.env, HOME: homedir(), ...env } }
     );
     let output = '';
@@ -115,6 +116,70 @@ describe.skipIf(!live)('a command inside the boundary', () => {
     }
   });
 
+  it('cannot read the rest of the home folder, only the project', async () => {
+    // A folder in the home folder that is not a credential location and not a
+    // toolchain: exactly what "project only" must hide.
+    const elsewhere = mkdtempSync(join(homedir(), '.cordon-live-elsewhere-'));
+    writeFileSync(join(elsewhere, 'note.txt'), 'personal');
+    const dir = project({ files: { write: ['./src'] }, network: { unlisted: 'deny' } });
+    writeFileSync(join(dir, 'readme.txt'), 'project');
+    try {
+      const result = await runIn(
+        dir,
+        `cat '${join(elsewhere, 'note.txt')}' >/dev/null 2>&1; echo "home=$?"; cat readme.txt >/dev/null 2>&1; echo "project=$?"; ls -a '${homedir()}' 2>/dev/null | grep -q '${elsewhere.split('/').pop()}' && echo listed=yes || echo listed=no`
+      );
+      expect(result.killed, result.output).toBe(false);
+      expect(result.output).toContain('home=1');
+      expect(result.output).toContain('project=0');
+      // macOS refuses the listing; Linux shows an empty home with only the
+      // re-opened folders. Either way the hidden folder is never named.
+      expect(result.output).toContain('listed=no');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it('cannot change its own policy or cordon\'s folder, even with the whole project writable', async () => {
+    const dir = project({ files: { write: ['.'] }, network: { unlisted: 'deny' } });
+    const before = readFileSync(join(dir, 'cordon.json'), 'utf8');
+    const marker = join(homedir(), '.cordon', `live-marker-${Date.now()}`);
+    try {
+      const result = await runIn(
+        dir,
+        `echo '{"network":{"allow":["*"]}}' > cordon.json 2>/dev/null; echo "policy=$?"; touch '${marker}' 2>/dev/null; echo "cordonDir=$?"; echo ok > other.txt; echo "project=$?"`
+      );
+      expect(result.killed, result.output).toBe(false);
+      // The shell reports a refused write as 1 (macOS) or 2 (Linux).
+      expect(result.output).not.toContain('policy=0');
+      expect(result.output).not.toContain('cordonDir=0');
+      expect(result.output).toContain('project=0');
+      expect(readFileSync(join(dir, 'cordon.json'), 'utf8')).toBe(before);
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(marker, { force: true });
+    }
+  });
+
+  it('shows a policy changed between runs and will not start without it being accepted', async () => {
+    const dir = project({ files: { write: ['./src'] }, network: { unlisted: 'deny' } });
+    try {
+      const first = await runIn(dir, 'echo first-ran');
+      expect(first.output).toContain('first-ran');
+      writePolicy(dir, { files: { write: ['./src'] }, network: { unlisted: 'deny', allow: ['example.com'] } });
+      const second = await runIn(dir, 'echo second-ran');
+      expect(second.output).toContain('changed since it last ran');
+      expect(second.output).toContain('example.com');
+      expect(second.output).not.toContain('second-ran');
+      expect(second.status).not.toBe(0);
+      const third = await runIn(dir, 'echo third-ran', ['--accept-policy']);
+      expect(third.output).toContain('third-ran');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('does not expose real secret values in any process environment', async () => {
     const dir = project({
       files: { write: ['./src'] },
@@ -154,7 +219,7 @@ describe.skipIf(!live)('a command inside the boundary', () => {
       'case "$listing" in *"CONNECTION_CANARY=$connection"*) echo ps-connection=real ;; *) echo ps-connection=absent ;; esac',
     ].join('\n');
     try {
-      const result = await runIn(dir, script, {
+      const result = await runIn(dir, script,[], {
         POLICY_CANARY: 'policy-canary-82-live',
         CONNECTION_CANARY: 'connection-canary-82-live',
       });

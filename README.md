@@ -28,9 +28,9 @@ mistake is the agent's own "allow?" prompt, and the agent can step around it.
 
 **cordon is a boundary the agent cannot change.** One policy file per project
 says what the agent may read, write and reach. The operating system enforces it
-around the agent and everything it starts. Your credentials are locked by
-default, secrets never reach the agent, and everything that leaves is written
-down.
+around the agent and everything it starts. The agent sees only the project it
+was opened in, your credentials are locked, secrets never reach the agent, the
+agent can't touch its own policy, and everything that leaves is written down.
 
 <p align="center">
   <img src="docs/img/contain.svg" alt="The same agent and the same five commands, without cordon and with cordon. Without: the SSH key is read and .env is uploaded, nothing is recorded. With: both are refused, an unknown host waits for approval, the GitHub token is added by cordon, and all five actions are recorded." width="100%">
@@ -66,10 +66,22 @@ an id. Decide from another terminal with `cordon approve <id>` or
   <img src="docs/img/features.svg" alt="Locked by default, secrets it never sees, asks before new hosts, every exit explained." width="100%">
 </p>
 
+### Only the project is visible
+
+By default the agent can read **only the folder it was opened in**, its own
+settings folder and the toolchains it runs on (node, npm, python, cargo, git…).
+The rest of your home folder (Documents, Desktop, other projects) is hidden by
+the operating system. Writes are limited to the project, or the folders you
+list in `files.write`.
+
+Need another folder? Add it to `files.read`. Want the old behaviour? Set
+`"readScope": "anywhere"`. `cordon check -- <agent>` lists exactly what will be
+readable before you start.
+
 ### Locked by default
 
-Before you write a single rule, cordon refuses reads of the places credentials
-usually live:
+Even inside a folder you open with `files.read`, cordon refuses reads of the
+places credentials usually live:
 
 `~/.ssh` · `~/.aws` · `~/.azure` · `~/.gcp` · `~/.config/gcloud` · `~/.kube` ·
 `~/.docker/config.json` · `~/.git-credentials` · `~/.config/gh` ·
@@ -83,6 +95,23 @@ to start a program with them loaded.
 Add your own with `files.denyRead`. Writes are limited to the project folder,
 or the folders you list in `files.write`. The agent's own settings, hooks and
 add-ons are read-only too, so it can't start a program the boundary never sees.
+
+### The policy guards itself
+
+The agent can never write `cordon.json` or anything in `~/.cordon` (where
+requests, approvals and pins live), even when the whole project is writable. So
+it can't loosen its next run or approve its own requests. And if the policy
+changes between runs, for any reason, `cordon run` shows you exactly what
+changed and asks before starting:
+
+```
+[cordon] ./cordon.json changed since it last ran (2026-12-14T21:04:11Z):
+          -     "allow": ["api.github.com"]
+          +     "allow": ["*"]
+[cordon] Run with the changed policy? [y/N]
+```
+
+Scripts and CI pass `--accept-policy` after reviewing the change.
 
 ### Secrets it never sees
 
@@ -189,6 +218,8 @@ belong to no agent's vendor.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `files.write` | `[]` | Folders the agent may write to. Empty means only the project folder. |
+| `files.readScope` | `"project"` | `project`: only the project, the agent's own folders and its toolchains can be read. `anywhere`: everything except the credential locations. |
+| `files.read` | `[]` | Extra folders the agent may read when `readScope` is `project`. |
 | `files.denyRead` | `[]` | Extra folders the agent may never read, on top of the credential stores locked by default. |
 | `network.allow` | `[]` | Hosts the agent may reach without asking. |
 | `network.deny` | `[]` | Hosts that are always refused, even if a person approves. |
@@ -218,8 +249,8 @@ autocomplete. Anything the policy doesn't allow is denied.
 | --- | --- |
 | `cordon doctor` | Checks that this machine can run the boundary. |
 | `cordon init` | Writes a starting `cordon.json`. |
-| `cordon check [file]` | Shows, in plain words, what the policy allows. |
-| `cordon run [--policy <file>] -- <command>` | Starts the command inside the boundary. |
+| `cordon check [file] [-- <agent>]` | Shows, in plain words, what the policy allows, including every folder the agent will be able to read. |
+| `cordon run [--policy <file>] [--accept-policy] -- <command>` | Starts the command inside the boundary. Asks first if the policy changed since its last run. |
 | `cordon requests` | Lists hosts waiting for a decision. |
 | `cordon approve <id>` / `cordon deny <id>` | Decides one request. `--all` decides every pending one. |
 | `cordon sessions` | Lists recent sessions, one line each. |
@@ -239,7 +270,9 @@ so it can explain a refusal instead of retrying blindly.
 
 | | |
 | --- | --- |
+| ✅ | Only the project folder is visible; the rest of the home folder is hidden |
 | ✅ | Credential stores and `.env` files locked by default; writes only where the policy says |
+| ✅ | The agent can't change its policy or `~/.cordon`; a changed policy is shown before it runs |
 | ✅ | Only listed hosts reachable; others wait for a person, or are refused |
 | ✅ | Secrets stay on the host; the agent sees a placeholder |
 | ✅ | Limits apply to the agent and everything it starts |
@@ -270,6 +303,9 @@ We'd rather you hear it here than find it in production.
 - Agents other than Claude Code: the record lists commits but not your
   messages, because their session files aren't read yet.
 - Hooks and add-ons installed before cordon run outside the boundary.
+- A tool installed somewhere in the home folder that cordon doesn't know won't
+  start until you add its folder to `files.read`. `cordon check -- <agent>`
+  shows what is open.
 - On macOS, refused file operations are refused but don't always appear in the
   block log. Refused network connections do.
 - Secrets kept in the agent's own configuration files can be read by the agent,
